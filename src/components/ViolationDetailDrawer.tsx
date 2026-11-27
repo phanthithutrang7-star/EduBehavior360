@@ -1,7 +1,21 @@
 import React, { useState } from 'react';
-import { CheckCircle2, Clock, MessageSquare, ShieldAlert, Sliders, XCircle } from 'lucide-react';
+import {
+  CheckCircle2,
+  Clock,
+  MessageSquare,
+  ShieldAlert,
+  Sliders,
+  XCircle,
+} from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { Button, Drawer, FieldLabel, inputCls, LevelLabel, ViolationStatusText } from './ui/Primitives';
+import {
+  Button,
+  Drawer,
+  FieldLabel,
+  inputCls,
+  LevelLabel,
+  ViolationStatusText,
+} from './ui/Primitives';
 
 export const ViolationDetailDrawer: React.FC = () => {
   const {
@@ -76,7 +90,7 @@ export const ViolationDetailDrawer: React.FC = () => {
             <span className="font-mono text-sm font-bold text-[#172B4D]">{record.violationCode}</span>
             <LevelLabel level={record.level} />
             {record.isRepeat && (
-              <span className="text-xs font-semibold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-md">
+              <span className="text-[11px] font-semibold text-amber-800 bg-amber-50 px-2 py-0.5 rounded-md">
                 Tái phạm lần {record.repeatCount}
               </span>
             )}
@@ -85,58 +99,58 @@ export const ViolationDetailDrawer: React.FC = () => {
         </div>
 
         {/* Incident metadata */}
-        <div className="space-y-3 text-sm">
+        <div className="space-y-4 text-sm">
           <div>
-            <p className="text-xs text-slate-500">Hành vi ghi nhận</p>
-            <p className="font-semibold text-[#172B4D] mt-0.5">{record.violationNameVi}</p>
-            <p className="text-xs text-slate-500">{record.violationNameEn}</p>
+            <p className="text-xs font-medium text-slate-400">Hành vi ghi nhận</p>
+            <p className="font-bold text-[#172B4D] mt-1">{record.violationNameVi}</p>
+            <p className="text-xs text-slate-500 mt-0.5">{record.violationNameEn}</p>
           </div>
 
-          <div className="grid grid-cols-2 gap-4 pt-2">
+          <div className="grid grid-cols-2 gap-4 pt-2 border-t border-slate-100">
             <div>
-              <p className="text-xs text-slate-500">Học sinh</p>
+              <p className="text-xs text-slate-400">Học sinh</p>
               <button
                 type="button"
                 onClick={() => {
                   setSelectedViolationId(null);
                   navigate('student-profile', { studentId: record.studentId });
                 }}
-                className="font-semibold text-[#3B82F6] hover:underline cursor-pointer text-left"
+                className="font-bold text-[#3B82F6] hover:underline cursor-pointer text-left mt-0.5"
               >
                 {record.studentName} ({record.studentCode})
               </button>
             </div>
             <div>
-              <p className="text-xs text-slate-500">Điểm trừ tháng</p>
-              <p className="font-bold text-[#172B4D] tabular-nums">
+              <p className="text-xs text-slate-400">Điểm trừ tháng</p>
+              <p className="font-bold text-[#172B4D] tabular-nums mt-0.5">
                 {record.status === 'CANCELLED' ? '0 điểm (Đã hủy)' : `-${record.pointsDeducted} điểm`}
               </p>
             </div>
             <div>
-              <p className="text-xs text-slate-500">Địa điểm</p>
-              <p className="font-medium text-[#172B4D]">{record.location}</p>
+              <p className="text-xs text-slate-400">Địa điểm</p>
+              <p className="font-semibold text-[#172B4D] mt-0.5">{record.location}</p>
             </div>
             <div>
-              <p className="text-xs text-slate-500">Người ghi nhận</p>
-              <p className="font-medium text-[#172B4D]">{record.reporterName}</p>
+              <p className="text-xs text-slate-400">Người ghi nhận</p>
+              <p className="font-semibold text-[#172B4D] mt-0.5">{record.reporterName}</p>
             </div>
           </div>
 
-          <div className="pt-2">
-            <p className="text-xs text-slate-500">Mô tả khách quan</p>
+          <div className="pt-3 border-t border-slate-100">
+            <p className="text-xs text-slate-400">Mô tả khách quan</p>
             <p className="text-slate-700 mt-1 leading-relaxed">{record.description || '—'}</p>
           </div>
 
           {record.evidenceNote && (
             <div>
-              <p className="text-xs text-slate-500">Minh chứng / Xác nhận</p>
+              <p className="text-xs text-slate-400">Minh chứng / Xác nhận</p>
               <p className="text-slate-700 mt-0.5">{record.evidenceNote}</p>
             </div>
           )}
 
           {codeDef?.guidance && (
-            <div className="p-3.5 rounded-xl bg-[#EAF2FF]/60 border border-blue-100">
-              <p className="text-xs font-semibold text-[#172B4D]">Hướng xử lý giáo dục gợi ý</p>
+            <div className="p-4 rounded-2xl bg-[#EAF2FF]/60 border border-blue-100">
+              <p className="text-xs font-bold text-[#172B4D]">Hướng xử lý giáo dục gợi ý</p>
               <p className="text-xs text-slate-700 mt-1 leading-relaxed">{codeDef.guidance}</p>
             </div>
           )}
@@ -145,7 +159,9 @@ export const ViolationDetailDrawer: React.FC = () => {
         {/* Actions for GVCN / Admin */}
         {canVerify && (
           <div className="pt-4 border-t border-slate-100 space-y-3">
-            <p className="text-xs font-semibold text-[#172B4D]">Thao tác xác minh & điều chỉnh (bắt buộc nêu lý do)</p>
+            <p className="text-xs font-bold text-[#172B4D]">
+              Thao tác xác minh & điều chỉnh (bắt buộc nêu lý do)
+            </p>
             <div className="flex flex-wrap gap-2">
               {record.status !== 'VERIFIED' && (
                 <Button size="sm" variant="success" onClick={() => setActionMode('VERIFY')}>
@@ -170,14 +186,19 @@ export const ViolationDetailDrawer: React.FC = () => {
                   Điều chỉnh điểm
                 </Button>
               )}
-              <Button size="sm" variant="ghost" className="text-red-600" onClick={() => setActionMode('CANCEL')}>
+              <Button
+                size="sm"
+                variant="ghost"
+                className="text-[#EF4444]"
+                onClick={() => setActionMode('CANCEL')}
+              >
                 <XCircle className="w-3.5 h-3.5" />
                 Hủy bản ghi
               </Button>
             </div>
 
             {actionMode !== 'NONE' && (
-              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+              <div className="p-4 rounded-2xl bg-[#F6F8FC] border border-slate-200/80 space-y-3">
                 {actionMode === 'ADJUST' && (
                   <div>
                     <FieldLabel required>Điểm trừ sau điều chỉnh</FieldLabel>
@@ -216,19 +237,21 @@ export const ViolationDetailDrawer: React.FC = () => {
 
         {/* Student Explanation & Parent Feedback */}
         <div className="pt-4 border-t border-slate-100 space-y-3">
-          <p className="text-xs font-semibold text-[#172B4D]">Giải trình học sinh & Phản hồi phụ huynh</p>
+          <p className="text-xs font-bold text-[#172B4D]">
+            Giải trình học sinh & Phản hồi phụ huynh
+          </p>
 
           {record.studentExplanation && (
-            <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs">
-              <span className="font-semibold text-[#172B4D]">Giải trình học sinh:</span>
-              <p className="text-slate-700 mt-1">{record.studentExplanation}</p>
+            <div className="p-3.5 rounded-xl bg-[#F6F8FC] border border-slate-200/80 text-xs">
+              <span className="font-bold text-[#172B4D]">Giải trình học sinh:</span>
+              <p className="text-slate-700 mt-1 leading-relaxed">{record.studentExplanation}</p>
             </div>
           )}
 
           {record.parentFeedback && (
-            <div className="p-3 rounded-lg bg-emerald-50/60 border border-emerald-200 text-xs">
-              <span className="font-semibold text-[#16A34A]">Phản hồi phụ huynh:</span>
-              <p className="text-slate-700 mt-1">{record.parentFeedback}</p>
+            <div className="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200/80 text-xs">
+              <span className="font-bold text-[#16A34A]">Phản hồi phụ huynh:</span>
+              <p className="text-slate-700 mt-1 leading-relaxed">{record.parentFeedback}</p>
             </div>
           )}
 
@@ -258,7 +281,7 @@ export const ViolationDetailDrawer: React.FC = () => {
               </div>
             )}
             {(explanationInput.trim() || parentReplyInput.trim()) && (
-              <Button size="sm" onClick={handleSaveFeedback}>
+              <Button size="sm" variant="brand" onClick={handleSaveFeedback}>
                 Lưu phản hồi
               </Button>
             )}
@@ -267,35 +290,33 @@ export const ViolationDetailDrawer: React.FC = () => {
 
         {/* Timeline */}
         <div className="pt-4 border-t border-slate-100">
-          <p className="text-xs font-semibold text-[#172B4D] mb-3 flex items-center gap-1.5">
+          <p className="text-xs font-bold text-[#172B4D] mb-3.5 flex items-center gap-1.5">
             <Clock className="w-3.5 h-3.5 text-slate-400" />
             Tiến trình xử lý sự việc
           </p>
-          <div className="space-y-3">
+          <div className="relative pl-4 space-y-4 before:absolute before:left-[5px] before:top-1.5 before:bottom-1.5 before:w-px before:bg-slate-200">
             {(record.timeline ?? [
               { at: record.occurredAt, actor: record.reporterName, label: 'Ghi nhận sự việc' },
             ]).map((ev, idx) => (
-              <div key={idx} className="flex gap-3 text-xs">
-                <div className="w-1.5 h-1.5 rounded-full bg-[#3B82F6] mt-1.5 shrink-0" />
-                <div>
-                  <p className="font-semibold text-[#172B4D]">
-                    {ev.label} <span className="font-normal text-slate-400">· {ev.actor}</span>
-                  </p>
-                  {ev.detail && <p className="text-slate-600 mt-0.5">{ev.detail}</p>}
-                  <p className="text-[11px] text-slate-400 tabular-nums mt-0.5">
-                    {new Date(ev.at).toLocaleString('vi-VN')}
-                  </p>
-                </div>
+              <div key={idx} className="relative text-xs">
+                <div className="absolute -left-4 top-1 w-2.5 h-2.5 rounded-full bg-[#3B82F6] ring-4 ring-white" />
+                <p className="font-bold text-[#172B4D]">
+                  {ev.label} <span className="font-normal text-slate-400">· {ev.actor}</span>
+                </p>
+                {ev.detail && <p className="text-slate-600 mt-0.5 leading-relaxed">{ev.detail}</p>}
+                <p className="text-[11px] text-slate-400 tabular-nums mt-0.5">
+                  {new Date(ev.at).toLocaleString('vi-VN')}
+                </p>
               </div>
             ))}
           </div>
         </div>
 
         {record.adjustReason && (
-          <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs flex items-start gap-2">
+          <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200/80 text-xs flex items-start gap-2.5">
             <ShieldAlert className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
             <div>
-              <span className="font-semibold text-amber-900">Lý do cập nhật gần nhất:</span>{' '}
+              <span className="font-bold text-amber-900">Lý do cập nhật gần nhất:</span>{' '}
               <span className="text-amber-800">{record.adjustReason}</span>
             </div>
           </div>

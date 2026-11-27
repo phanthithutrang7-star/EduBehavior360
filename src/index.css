@@ -6,19 +6,27 @@
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 
   --color-navy: #172B4D;
+  --color-navy-deep: #0F264E;
   --color-navy-hover: #0F1E38;
   --color-brand: #3B82F6;
+  --color-brand-hover: #2563EB;
   --color-brand-soft: #EAF2FF;
-  --color-canvas: #F6F8FC;
+  --color-canvas: #F2F6FC;
   --color-success: #16A34A;
   --color-warning: #F59E0B;
   --color-danger: #EF4444;
 }
 
 @layer base {
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
   body {
     font-family: var(--font-sans);
-    background-color: #F6F8FC;
+    background-color: #F2F6FC;
     color: #172B4D;
   }
 
@@ -30,6 +38,82 @@
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+/* Luminous friendly SaaS EdTech card surface */
+.eb-card {
+  background-color: #FFFFFF;
+  border: 1px solid rgba(226, 232, 240, 0.78);
+  border-radius: 16px;
+  box-shadow: 0 2px 10px rgba(15, 38, 78, 0.045), 0 1px 2px rgba(15, 38, 78, 0.03);
+}
+
+.eb-card-interactive {
+  transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.eb-card-interactive:hover {
+  border-color: rgba(59, 130, 246, 0.38);
+  box-shadow: 0 6px 20px -4px rgba(37, 99, 235, 0.1), 0 2px 6px rgba(15, 38, 78, 0.04);
+  transform: translateY(-2px);
+}
+
+@keyframes ebFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes ebSheetUp {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes ebDrawerIn {
+  from {
+    opacity: 0;
+    transform: translateX(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.animate-eb-fade {
+  animation: ebFadeIn 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-eb-sheet {
+  animation: ebSheetUp 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-eb-drawer {
+  animation: ebDrawerIn 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-eb-fade,
+  .animate-eb-sheet,
+  .animate-eb-drawer,
+  .eb-card-interactive {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
+  }
 }
 
 ::-webkit-scrollbar {
@@ -48,6 +132,14 @@
 
 ::-webkit-scrollbar-thumb:hover {
   background: #94A3B8;
+}
+
+.sidebar-scroll::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.sidebar-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.3);
 }
 
 @media print {
