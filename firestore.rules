@@ -2,7 +2,7 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Pillar 1: Global Default-Deny Safety Net
+    // Pillar 1: Global Default-Deny Safety Net (blocks removed positiveRecords & scoreAdjustments too)
     match /{document=**} {
       allow read, write: if false;
     }
@@ -60,6 +60,10 @@ service cloud.firestore {
       return !(key in data) || (data[key] is number && data[key] >= minVal && data[key] <= maxVal);
     }
 
+    function isOptEduLevel(data, key) {
+      return !(key in data) || data[key] in ['THCS', 'THPT'];
+    }
+
     function isValidStringList(listVal, maxItems) {
       return listVal is list && listVal.size() <= maxItems && (listVal.size() == 0 || listVal[0] is string);
     }
@@ -71,7 +75,11 @@ service cloud.firestore {
     }
 
     function isStaff() {
-      return isAdmin() || (isVerified() && getUserRole() in ['ADMIN', 'GVCN', 'GVBM']);
+      return isAdmin() || (isVerified() && getUserRole() in ['ADMIN', 'BGH', 'GVCN', 'GVBM']);
+    }
+
+    function isExecutiveOrAdmin() {
+      return isAdmin() || (isVerified() && getUserRole() == 'BGH');
     }
 
     // =========================================================================
@@ -79,15 +87,18 @@ service cloud.firestore {
     // =========================================================================
     function isValidUser(data) {
       return data.keys().hasAll(['uid', 'displayName', 'email', 'role', 'status', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
-        && data.keys().hasOnly(['uid', 'displayName', 'email', 'role', 'homeroomClassId', 'subject', 'studentIds', 'status', 'isDemo', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'role', 'homeroomClassId', 'assignedClassIds', 'subject', 'studentIds', 'status', 'mustChangePassword', 'passwordResetAt', 'isDemo', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
         && isValidId(data.uid)
         && isStr(data.displayName, 1, 120)
         && isStr(data.email, 3, 160)
-        && data.role in ['ADMIN', 'GVCN', 'GVBM', 'PARENT']
+        && data.role in ['ADMIN', 'BGH', 'GVCN', 'GVBM', 'PARENT']
         && data.status in ['ACTIVE', 'LOCKED']
         && isOptStr(data, 'homeroomClassId', 128)
+        && (!('assignedClassIds' in data) || isValidStringList(data.assignedClassIds, 30))
         && isOptStr(data, 'subject', 80)
         && (!('studentIds' in data) || isValidStringList(data.studentIds, 10))
+        && isOptBool(data, 'mustChangePassword')
+        && isOptStr(data, 'passwordResetAt', 40)
         && isOptBool(data, 'isDemo')
         && isStr(data.createdBy, 1, 128)
         && isStr(data.updatedBy, 1, 128);
@@ -116,10 +127,12 @@ service cloud.firestore {
 
     function isValidClassRoom(data) {
       return data.keys().hasAll(['code', 'name', 'grade', 'homeroomTeacherId', 'homeroomTeacherName', 'schoolYearId', 'status', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
-        && data.keys().hasOnly(['code', 'name', 'grade', 'homeroomTeacherId', 'homeroomTeacherName', 'schoolYearId', 'status', 'isDemo', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
+        && data.keys().hasOnly(['code', 'name', 'grade', 'gradeNumber', 'educationLevel', 'homeroomTeacherId', 'homeroomTeacherName', 'schoolYearId', 'status', 'isDemo', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
         && isStr(data.code, 1, 32)
         && isStr(data.name, 1, 64)
         && isStr(data.grade, 1, 16)
+        && isOptNum(data, 'gradeNumber', 6, 12)
+        && isOptEduLevel(data, 'educationLevel')
         && isStr(data.homeroomTeacherId, 1, 128)
         && isStr(data.homeroomTeacherName, 1, 120)
         && isStr(data.schoolYearId, 1, 128)
@@ -131,13 +144,14 @@ service cloud.firestore {
 
     function isValidTeacher(data) {
       return data.keys().hasAll(['code', 'fullName', 'role', 'subject', 'status', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
-        && data.keys().hasOnly(['code', 'fullName', 'role', 'subject', 'homeroomClassId', 'homeroomClassName', 'userId', 'status', 'isDemo', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
+        && data.keys().hasOnly(['code', 'fullName', 'role', 'subject', 'homeroomClassId', 'homeroomClassName', 'assignedClassIds', 'userId', 'status', 'isDemo', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
         && isStr(data.code, 1, 32)
         && isStr(data.fullName, 1, 120)
-        && data.role in ['ADMIN', 'GVCN', 'GVBM']
+        && data.role in ['ADMIN', 'BGH', 'GVCN', 'GVBM']
         && isStr(data.subject, 1, 80)
         && isOptStr(data, 'homeroomClassId', 128)
         && isOptStr(data, 'homeroomClassName', 64)
+        && (!('assignedClassIds' in data) || isValidStringList(data.assignedClassIds, 30))
         && isOptStr(data, 'userId', 128)
         && data.status in ['ACTIVE', 'INACTIVE']
         && isOptBool(data, 'isDemo')
@@ -147,12 +161,14 @@ service cloud.firestore {
 
     function isValidStudent(data) {
       return data.keys().hasAll(['studentCode', 'fullName', 'classId', 'className', 'grade', 'homeroomTeacherId', 'parentUserId', 'schoolYearId', 'status', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
-        && data.keys().hasOnly(['studentCode', 'fullName', 'classId', 'className', 'grade', 'homeroomTeacherId', 'homeroomTeacherName', 'parentUserId', 'parentName', 'schoolYearId', 'status', 'previousMonthScore', 'isDemo', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
+        && data.keys().hasOnly(['studentCode', 'fullName', 'classId', 'className', 'grade', 'gradeNumber', 'educationLevel', 'homeroomTeacherId', 'homeroomTeacherName', 'parentUserId', 'parentName', 'schoolYearId', 'status', 'previousMonthScore', 'isDemo', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
         && isStr(data.studentCode, 2, 32)
         && isStr(data.fullName, 2, 120)
         && isStr(data.classId, 1, 128)
         && isStr(data.className, 1, 64)
         && isStr(data.grade, 1, 16)
+        && isOptNum(data, 'gradeNumber', 6, 12)
+        && isOptEduLevel(data, 'educationLevel')
         && isStr(data.homeroomTeacherId, 1, 128)
         && isOptStr(data, 'homeroomTeacherName', 120)
         && isStr(data.parentUserId, 1, 128)
@@ -185,7 +201,7 @@ service cloud.firestore {
         && isOptStr(data, 'nameEn', 240)
         && isOptStr(data, 'description', 600)
         && isOptStr(data, 'example', 400)
-        && isOptNum(data, 'points', -1, 100)
+        && isOptNum(data, 'points', 0, 100)
         && isOptStr(data, 'guidance', 500)
         && isOptBool(data, 'notifyParent')
         && isOptNum(data, 'repeatThreshold', 1, 20)
@@ -199,7 +215,7 @@ service cloud.firestore {
 
     function isValidViolationRecord(data) {
       return data.keys().hasAll(['recordCode', 'studentId', 'studentName', 'classId', 'homeroomTeacherId', 'parentUserId', 'violationCodeId', 'violationCode', 'level', 'pointsDeducted', 'occurredAt', 'location', 'reporterId', 'status', 'monthKey', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
-        && data.keys().hasOnly(['recordCode', 'studentId', 'studentCode', 'studentName', 'classId', 'className', 'grade', 'homeroomTeacherId', 'parentUserId', 'violationCodeId', 'violationCode', 'violationNameVi', 'violationNameEn', 'level', 'groupName', 'pointsDeducted', 'occurredAt', 'location', 'description', 'evidenceNote', 'note', 'reporterId', 'reporterName', 'status', 'isRepeat', 'repeatCount', 'verifiedBy', 'adjustReason', 'studentExplanation', 'parentFeedback', 'schoolYearId', 'semester', 'monthKey', 'isDemo', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
+        && data.keys().hasOnly(['recordCode', 'studentId', 'studentCode', 'studentName', 'classId', 'className', 'grade', 'gradeNumber', 'educationLevel', 'homeroomTeacherId', 'parentUserId', 'violationCodeId', 'violationCode', 'violationNameVi', 'violationNameEn', 'level', 'groupName', 'pointsDeducted', 'occurredAt', 'location', 'description', 'evidenceNote', 'note', 'reporterId', 'reporterName', 'reporterSubject', 'parentMessageSent', 'status', 'isRepeat', 'repeatCount', 'verifiedBy', 'adjustReason', 'studentExplanation', 'parentFeedback', 'schoolYearId', 'semester', 'monthKey', 'isDemo', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
         && isStr(data.recordCode, 2, 32)
         && isStr(data.studentId, 1, 128)
         && isOptStr(data, 'studentCode', 32)
@@ -207,6 +223,8 @@ service cloud.firestore {
         && isStr(data.classId, 1, 128)
         && isOptStr(data, 'className', 64)
         && isOptStr(data, 'grade', 16)
+        && isOptNum(data, 'gradeNumber', 6, 12)
+        && isOptEduLevel(data, 'educationLevel')
         && isStr(data.homeroomTeacherId, 1, 128)
         && isStr(data.parentUserId, 1, 128)
         && isStr(data.violationCodeId, 1, 128)
@@ -223,6 +241,8 @@ service cloud.firestore {
         && isOptStr(data, 'note', 500)
         && isStr(data.reporterId, 1, 128)
         && isOptStr(data, 'reporterName', 120)
+        && isOptStr(data, 'reporterSubject', 80)
+        && isOptStr(data, 'parentMessageSent', 1000)
         && data.status in ['PENDING_VERIFICATION', 'VERIFIED', 'ADJUSTED', 'EXPLANATION_REQUESTED', 'CANCELLED']
         && isOptBool(data, 'isRepeat')
         && isOptNum(data, 'repeatCount', 0, 100)
@@ -233,22 +253,6 @@ service cloud.firestore {
         && isOptStr(data, 'schoolYearId', 128)
         && isOptStr(data, 'semester', 20)
         && isStr(data.monthKey, 6, 10)
-        && isOptBool(data, 'isDemo')
-        && isStr(data.createdBy, 1, 128)
-        && isStr(data.updatedBy, 1, 128);
-    }
-
-    function isValidScoreAdjustment(data) {
-      return data.keys().hasAll(['studentId', 'classId', 'homeroomTeacherId', 'parentUserId', 'monthKey', 'delta', 'reason', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
-        && data.keys().hasOnly(['studentId', 'studentName', 'classId', 'homeroomTeacherId', 'parentUserId', 'monthKey', 'delta', 'reason', 'isDemo', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
-        && isStr(data.studentId, 1, 128)
-        && isOptStr(data, 'studentName', 120)
-        && isStr(data.classId, 1, 128)
-        && isStr(data.homeroomTeacherId, 1, 128)
-        && isStr(data.parentUserId, 1, 128)
-        && isStr(data.monthKey, 6, 10)
-        && data.delta is number && data.delta >= -50 && data.delta <= 50
-        && isStr(data.reason, 3, 500)
         && isOptBool(data, 'isDemo')
         && isStr(data.createdBy, 1, 128)
         && isStr(data.updatedBy, 1, 128);
@@ -278,7 +282,7 @@ service cloud.firestore {
       return data.keys().hasAll(['recipientId', 'recipientRole', 'title', 'body', 'status', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
         && data.keys().hasOnly(['recipientId', 'recipientRole', 'recipientName', 'studentId', 'studentName', 'classId', 'title', 'body', 'coordinationNote', 'status', 'parentAcknowledged', 'parentReply', 'isDemo', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
         && isStr(data.recipientId, 1, 128)
-        && data.recipientRole in ['ADMIN', 'GVCN', 'GVBM', 'PARENT']
+        && data.recipientRole in ['ADMIN', 'BGH', 'GVCN', 'GVBM', 'PARENT']
         && isOptStr(data, 'recipientName', 120)
         && isOptStr(data, 'studentId', 128)
         && isOptStr(data, 'studentName', 120)
@@ -343,28 +347,6 @@ service cloud.firestore {
         && isStr(data.updatedBy, 1, 128);
     }
 
-    function isValidPositiveRecord(data) {
-      return data.keys().hasAll(['studentId', 'studentName', 'classId', 'homeroomTeacherId', 'parentUserId', 'category', 'content', 'occurredAt', 'recorderId', 'monthKey', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
-        && data.keys().hasOnly(['studentId', 'studentName', 'classId', 'className', 'homeroomTeacherId', 'parentUserId', 'category', 'content', 'occurredAt', 'recorderId', 'recorderName', 'evidenceNote', 'note', 'monthKey', 'isDemo', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
-        && isStr(data.studentId, 1, 128)
-        && isStr(data.studentName, 1, 120)
-        && isStr(data.classId, 1, 128)
-        && isOptStr(data, 'className', 64)
-        && isStr(data.homeroomTeacherId, 1, 128)
-        && isStr(data.parentUserId, 1, 128)
-        && isStr(data.category, 2, 80)
-        && isStr(data.content, 2, 800)
-        && isStr(data.occurredAt, 4, 40)
-        && isStr(data.recorderId, 1, 128)
-        && isOptStr(data, 'recorderName', 120)
-        && isOptStr(data, 'evidenceNote', 400)
-        && isOptStr(data, 'note', 400)
-        && isStr(data.monthKey, 6, 10)
-        && isOptBool(data, 'isDemo')
-        && isStr(data.createdBy, 1, 128)
-        && isStr(data.updatedBy, 1, 128);
-    }
-
     function isValidAuditLog(data) {
       return data.keys().hasAll(['actorId', 'actorName', 'actorRole', 'action', 'objectType', 'objectId', 'createdAt', 'createdBy'])
         && data.keys().hasOnly(['actorId', 'actorName', 'actorRole', 'action', 'objectType', 'objectId', 'objectLabel', 'beforeSummary', 'afterSummary', 'reason', 'isDemo', 'createdAt', 'createdBy'])
@@ -394,7 +376,7 @@ service cloud.firestore {
         && isOptBool(data, 'requireVerifyForSevereNotify')
         && isOptStr(data, 'activeSchoolYearId', 128)
         && isOptStr(data, 'activeSemester', 20)
-        && isOptStr(data, 'notificationTemplate', 800)
+        && isOptStr(data, 'notificationTemplate', 1000)
         && isStr(data.updatedBy, 1, 128);
     }
 
@@ -402,7 +384,7 @@ service cloud.firestore {
     // COLLECTION RULES
     // =========================================================================
 
-    // 1. Users (PII isolated: strictly owner or admin)
+    // 1. Users (PII isolated: strictly owner or admin; never stores plaintext passwords)
     match /users/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if isBootstrapAdmin();
@@ -425,7 +407,8 @@ service cloud.firestore {
         && (
           isAdmin() || (
             isOwner(userId)
-            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt', 'updatedBy'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'mustChangePassword', 'updatedAt', 'updatedBy'])
+            && (!('mustChangePassword' in incoming()) || incoming().mustChangePassword == false)
           )
         );
       allow delete: if isAdmin() && isValidId(userId);
@@ -458,7 +441,7 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(yearId);
     }
 
-    // 4. Classes
+    // 4. Classes (THCS & THPT)
     match /classes/{classId} {
       allow get: if isSignedIn() && isValidId(classId) && (isStaff() || existing().homeroomTeacherId == request.auth.uid);
       allow list: if isSignedIn() && (isBootstrapAdmin() || resource.data.homeroomTeacherId == request.auth.uid || resource.data.createdBy == request.auth.uid);
@@ -557,7 +540,7 @@ service cloud.firestore {
     // 8. Violation Records
     match /violationRecords/{recordId} {
       allow get: if isSignedIn() && isValidId(recordId) && (
-        isAdmin()
+        isExecutiveOrAdmin()
         || existing().homeroomTeacherId == request.auth.uid
         || existing().reporterId == request.auth.uid
         || existing().parentUserId == request.auth.uid
@@ -584,18 +567,14 @@ service cloud.firestore {
         && incoming().updatedBy == request.auth.uid
         && (
           isAdmin() || (
-            // Terminal state lock for non-admins
             existing().status != 'CANCELLED' && (
-              // GVCN verify / adjust / request explanation / cancel
               (existing().homeroomTeacherId == request.auth.uid
                 && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'verifiedBy', 'adjustReason', 'pointsDeducted', 'note', 'updatedAt', 'updatedBy']))
               ||
-              // Reporter edit note/description while pending
               (existing().reporterId == request.auth.uid
                 && existing().status == 'PENDING_VERIFICATION'
                 && incoming().diff(existing()).affectedKeys().hasOnly(['description', 'evidenceNote', 'note', 'location', 'updatedAt', 'updatedBy']))
               ||
-              // Parent feedback / student explanation
               (existing().parentUserId == request.auth.uid
                 && incoming().diff(existing()).affectedKeys().hasOnly(['parentFeedback', 'studentExplanation', 'updatedAt', 'updatedBy']))
             )
@@ -604,36 +583,10 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(recordId);
     }
 
-    // 9. Score Adjustments
-    match /scoreAdjustments/{adjId} {
-      allow get: if isSignedIn() && isValidId(adjId) && (
-        isAdmin() || existing().homeroomTeacherId == request.auth.uid || existing().parentUserId == request.auth.uid
-      );
-      allow list: if isSignedIn() && (
-        isBootstrapAdmin()
-        || resource.data.homeroomTeacherId == request.auth.uid
-        || resource.data.parentUserId == request.auth.uid
-        || resource.data.createdBy == request.auth.uid
-      );
-      allow create: if isVerified() && isValidId(adjId) && isValidScoreAdjustment(incoming())
-        && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time
-        && incoming().createdBy == request.auth.uid
-        && incoming().updatedBy == request.auth.uid
-        && isAdmin()
-        && exists(/databases/$(database)/documents/students/$(incoming().studentId));
-      allow update: if isAdmin() && isValidId(adjId) && isValidScoreAdjustment(incoming())
-        && incoming().createdAt == existing().createdAt
-        && incoming().createdBy == existing().createdBy
-        && incoming().updatedAt == request.time
-        && incoming().updatedBy == request.auth.uid;
-      allow delete: if isAdmin() && isValidId(adjId);
-    }
-
-    // 10. Alerts
+    // 9. Alerts
     match /alerts/{alertId} {
       allow get: if isSignedIn() && isValidId(alertId) && (
-        isAdmin() || existing().homeroomTeacherId == request.auth.uid || existing().parentUserId == request.auth.uid
+        isExecutiveOrAdmin() || existing().homeroomTeacherId == request.auth.uid || existing().parentUserId == request.auth.uid
       );
       allow list: if isSignedIn() && (
         isBootstrapAdmin()
@@ -663,7 +616,7 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(alertId);
     }
 
-    // 11. Notifications
+    // 10. Notifications
     match /notifications/{notifId} {
       allow get: if isSignedIn() && isValidId(notifId) && (
         isAdmin() || existing().recipientId == request.auth.uid || existing().createdBy == request.auth.uid
@@ -694,10 +647,10 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(notifId);
     }
 
-    // 12. Interventions
+    // 11. Interventions
     match /interventions/{itemId} {
       allow get: if isSignedIn() && isValidId(itemId) && (
-        isAdmin() || existing().homeroomTeacherId == request.auth.uid || existing().parentUserId == request.auth.uid
+        isExecutiveOrAdmin() || existing().homeroomTeacherId == request.auth.uid || existing().parentUserId == request.auth.uid
       );
       allow list: if isSignedIn() && (
         isBootstrapAdmin()
@@ -731,10 +684,10 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(itemId);
     }
 
-    // 13. Commitments
+    // 12. Commitments
     match /commitments/{commitId} {
       allow get: if isSignedIn() && isValidId(commitId) && (
-        isAdmin() || existing().homeroomTeacherId == request.auth.uid || existing().parentUserId == request.auth.uid
+        isExecutiveOrAdmin() || existing().homeroomTeacherId == request.auth.uid || existing().parentUserId == request.auth.uid
       );
       allow list: if isSignedIn() && (
         isBootstrapAdmin()
@@ -768,40 +721,7 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(commitId);
     }
 
-    // 14. Positive Behavior Records
-    match /positiveRecords/{posId} {
-      allow get: if isSignedIn() && isValidId(posId) && (
-        isAdmin() || existing().homeroomTeacherId == request.auth.uid || existing().recorderId == request.auth.uid || existing().parentUserId == request.auth.uid
-      );
-      allow list: if isSignedIn() && (
-        isBootstrapAdmin()
-        || resource.data.homeroomTeacherId == request.auth.uid
-        || resource.data.recorderId == request.auth.uid
-        || resource.data.parentUserId == request.auth.uid
-        || resource.data.createdBy == request.auth.uid
-      );
-      allow create: if isVerified() && isValidId(posId) && isValidPositiveRecord(incoming())
-        && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time
-        && incoming().createdBy == request.auth.uid
-        && incoming().updatedBy == request.auth.uid
-        && isStaff();
-      allow update: if isVerified() && isValidId(posId) && isValidPositiveRecord(incoming())
-        && incoming().studentId == existing().studentId
-        && incoming().createdAt == existing().createdAt
-        && incoming().createdBy == existing().createdBy
-        && incoming().updatedAt == request.time
-        && incoming().updatedBy == request.auth.uid
-        && (
-          isAdmin() || (
-            existing().recorderId == request.auth.uid
-            && incoming().diff(existing()).affectedKeys().hasOnly(['content', 'evidenceNote', 'note', 'updatedAt', 'updatedBy'])
-          )
-        );
-      allow delete: if isAdmin() && isValidId(posId);
-    }
-
-    // 15. Immutable Audit Logs
+    // 13. Immutable Audit Logs
     match /auditLogs/{logId} {
       allow get: if isAdmin() && isValidId(logId);
       allow list: if isBootstrapAdmin();
@@ -812,7 +732,7 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // 16. System Settings
+    // 14. System Settings
     match /systemSettings/{settingId} {
       allow get: if isSignedIn() && isValidId(settingId);
       allow list: if isSignedIn() && (isBootstrapAdmin() || resource.data.monthlyBaseScore >= 50);

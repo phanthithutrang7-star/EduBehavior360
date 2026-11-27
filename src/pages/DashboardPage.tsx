@@ -1,22 +1,22 @@
 import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
-  ArrowDown,
   ArrowRight,
-  ArrowUp,
-  Award,
+  BarChart3,
+  BookOpen,
   Building2,
-  Calendar,
-  CalendarDays,
   ChevronRight,
   ClipboardList,
-  Clock,
-  MoreHorizontal,
-  Repeat,
+  Download,
+  FileSpreadsheet,
+  Filter,
+  GraduationCap,
+  Layers,
+  PenLine,
+  RefreshCw,
   ShieldAlert,
-  ShieldCheck,
-  Sprout,
-  UserCheck,
+  TrendingDown,
+  TrendingUp,
   Users,
 } from 'lucide-react';
 import {
@@ -32,1013 +32,1762 @@ import {
   YAxis,
 } from 'recharts';
 import { useApp } from '../context/AppContext';
-import { Avatar, EmptyState } from '../components/ui/Primitives';
+import {
+  EducationLevel,
+  LEVEL_DEDUCTION_POINTS,
+  ViolationLevel,
+  ViolationRecord,
+  getCurrentMonthKey,
+  getScoreTier,
+  getWeekOfMonth,
+} from '../types';
+import {
+  Avatar,
+  Button,
+  EmptyState,
+  LevelLabel,
+  ProgressBar,
+  ViolationStatusText,
+  inputCls,
+} from '../components/ui/Primitives';
 import { BannerSchoolIllustration } from '../components/SchoolIllustration';
+import { exportToExcel } from '../utils/excel';
 
-const DONUT_COLORS = ['#2563EB', '#F59E0B', '#F87171', '#A855F7'];
-
-const ChartTooltipCard: React.FC<{
-  active?: boolean;
-  payload?: Array<{ name?: string; value?: number; color?: string }>;
-  label?: string;
-  unit?: string;
-}> = ({ active, payload, label, unit = '' }) => {
-  if (!active || !payload || payload.length === 0) return null;
-  return (
-    <div className="bg-white/95 backdrop-blur-sm border border-slate-200/90 rounded-xl px-3.5 py-2.5 shadow-lg shadow-[#0E244D]/10 text-xs">
-      {label && <p className="font-bold text-[#172B4D] mb-1.5">{label}</p>}
-      <div className="space-y-1">
-        {payload.map((entry, idx) => (
-          <div key={idx} className="flex items-center justify-between gap-4">
-            <span className="flex items-center gap-1.5 text-slate-600">
-              <span
-                className="w-2 h-2 rounded-full shrink-0"
-                style={{ backgroundColor: entry.color || '#2563EB' }}
-              />
-              {entry.name}
-            </span>
-            <span className="font-bold text-[#172B4D] tabular-nums">
-              {entry.value}
-              {unit}
-            </span>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
+const LEVEL_COLORS: Record<ViolationLevel, string> = {
+  1: '#3B82F6',
+  2: '#F59E0B',
+  3: '#F87171',
+  4: '#A855F7',
 };
 
-interface CompactKpiProps {
-  icon: React.ReactNode;
-  iconBg: string;
-  value: number | string;
-  label: string;
-  trend?: string;
-  trendTone?: 'green' | 'red';
-  trendDir?: 'up' | 'down';
-  onClick: () => void;
+const LEVEL_NAMES: Record<ViolationLevel, string> = {
+  1: 'Cấp 1 (-2đ)',
+  2: 'Cấp 2 (-5đ)',
+  3: 'Cấp 3 (-7đ)',
+  4: 'Cấp 4 (-10đ)',
+};
+
+const TOP_BAR_GRADIENTS = [
+  'from-[#2563EB] to-[#60A5FA]',
+  'from-[#3B82F6] to-[#38BDF8]',
+  'from-[#6366F1] to-[#60A5FA]',
+  'from-[#0EA5E9] to-[#67E8F9]',
+  'from-[#8B5CF6] to-[#A78BFA]',
+];
+
+function isSameDay(iso: string, ref: Date): boolean {
+  const d = new Date(iso);
+  return (
+    d.getFullYear() === ref.getFullYear() &&
+    d.getMonth() === ref.getMonth() &&
+    d.getDate() === ref.getDate()
+  );
 }
 
-const CompactKpiCard: React.FC<CompactKpiProps> = ({
-  icon,
-  iconBg,
-  value,
-  label,
-  trend,
-  trendTone,
-  trendDir,
-  onClick,
-}) => (
-  <button
-    type="button"
-    onClick={onClick}
-    className="eb-card eb-card-interactive px-3 py-4 flex flex-col items-center justify-between text-center cursor-pointer min-h-[148px]"
-  >
-    <div className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${iconBg}`}>
-      {icon}
-    </div>
-    <div className="mt-2.5">
-      <div className="text-[22px] sm:text-2xl font-extrabold text-[#172B4D] tabular-nums leading-tight font-display">
-        {value}
-      </div>
-      <div className="text-[11.5px] font-medium text-slate-600 leading-snug mt-1 line-clamp-2">
-        {label}
-      </div>
-    </div>
-    <div className="mt-2 h-5 flex items-center justify-center">
-      {trend ? (
-        <span
-          className={`inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums ${
-            trendTone === 'green'
-              ? 'bg-emerald-50 text-[#16A34A]'
-              : 'bg-red-50 text-[#EF4444]'
-          }`}
-        >
-          {trendDir === 'up' && <ArrowUp className="w-3 h-3" />}
-          {trendDir === 'down' && <ArrowDown className="w-3 h-3" />}
-          {trend}
-        </span>
-      ) : (
-        <span className="text-[11px] text-slate-300">—</span>
-      )}
-    </div>
-  </button>
-);
+function isWithinDays(iso: string, days: number, ref: Date): boolean {
+  const diff = ref.getTime() - new Date(iso).getTime();
+  return diff >= 0 && diff <= days * 24 * 3600 * 1000;
+}
 
 export const DashboardPage: React.FC = () => {
   const {
     activeUser,
-    schoolYears,
-    settings,
     visibleStudents,
     visibleClasses,
     visibleViolations,
     visibleAlerts,
-    visiblePositive,
-    visibleCommitments,
+    violationCodes,
+    teachers,
     studentMetricsMap,
+    settings,
     navigate,
     setSelectedViolationId,
+    setQuickEntryOpen,
+    addToast,
   } = useApp();
 
-  const [selectedYearId, setSelectedYearId] = useState<string>(
-    settings.activeSchoolYearId || schoolYears[0]?.id || '',
-  );
-  const [selectedSemester, setSelectedSemester] = useState<string>(
-    settings.activeSemester || 'Học kỳ I',
-  );
-  const [classFilter, setClassFilter] = useState<string>('ALL');
+  const currentMonth = getCurrentMonthKey();
+  const role = activeUser?.role ?? 'ADMIN';
 
-  const scopedStudents = useMemo(
-    () =>
-      classFilter === 'ALL'
-        ? visibleStudents
-        : visibleStudents.filter((s) => s.classId === classFilter),
-    [visibleStudents, classFilter],
-  );
+  // =========================================================================
+  // 1. GVCN HOMEROOM CLASS HOME SCREEN
+  // =========================================================================
+  const [gvcnSearch, setGvcnSearch] = useState('');
+  const [gvcnTimeFilter, setGvcnTimeFilter] = useState<'ALL' | 'TODAY' | 'WEEK' | 'MONTH'>('MONTH');
+  const [gvcnCodeFilter, setGvcnCodeFilter] = useState<string>('ALL');
+  const [gvcnLevelFilter, setGvcnLevelFilter] = useState<string>('ALL');
+  const [gvcnTeacherFilter, setGvcnTeacherFilter] = useState<string>('ALL');
 
-  const scopedViolations = useMemo(
-    () =>
-      (classFilter === 'ALL'
-        ? visibleViolations
-        : visibleViolations.filter((v) => v.classId === classFilter)
-      ).filter((v) => v.status !== 'CANCELLED'),
-    [visibleViolations, classFilter],
-  );
+  // =========================================================================
+  // 2. GVBM FAST RECORDING HOME SCREEN
+  // =========================================================================
+  const [gvbmClassFilter, setGvbmClassFilter] = useState<string>('ALL');
+  const [gvbmTimeFilter, setGvbmTimeFilter] = useState<'ALL' | 'TODAY' | 'WEEK' | 'MONTH'>('MONTH');
 
-  const scopedPositive = useMemo(
-    () =>
-      classFilter === 'ALL'
-        ? visiblePositive
-        : visiblePositive.filter((p) => p.classId === classFilter),
-    [visiblePositive, classFilter],
-  );
+  // =========================================================================
+  // 3. BGH / ADMIN EXECUTIVE DRILL-DOWN STATE
+  // =========================================================================
+  const [bghMonthFilter, setBghMonthFilter] = useState<'CURRENT' | 'ALL'>('CURRENT');
+  const [bghWeekFilter, setBghWeekFilter] = useState<'ALL' | '1' | '2' | '3' | '4'>('ALL');
+  const [bghLevelEdu, setBghLevelEdu] = useState<'ALL' | EducationLevel>('ALL');
+  const [bghGrade, setBghGrade] = useState<number | 'ALL'>('ALL');
+  const [bghClassId, setBghClassId] = useState<string>('ALL');
 
-  const scopedAlerts = useMemo(
-    () =>
-      (classFilter === 'ALL'
-        ? visibleAlerts
-        : visibleAlerts.filter((a) => a.classId === classFilter)
-      ).filter((a) => a.status !== 'RESOLVED'),
-    [visibleAlerts, classFilter],
-  );
+  const today = useMemo(() => new Date(), []);
 
-  const todayStr = new Date().toISOString().slice(0, 10);
-  const todayIncidents = scopedViolations.filter(
-    (v) => v.occurredAt.slice(0, 10) === todayStr,
-  ).length;
-  const pendingVerify = scopedViolations.filter(
-    (v) => v.status === 'PENDING_VERIFICATION',
-  ).length;
-  const severeAlerts = scopedAlerts.filter(
-    (a) => a.severity === 'CRITICAL' || a.severity === 'HIGH',
-  ).length;
+  // =========================================================================
+  // GVCN DERIVED DATA
+  // =========================================================================
+  const homeroomClass = useMemo(() => visibleClasses[0], [visibleClasses]);
 
-  const studentsNeedingSupport = useMemo(() => {
-    return scopedStudents
-      .map((s) => studentMetricsMap[s.id])
-      .filter((m): m is NonNullable<typeof m> => Boolean(m && m.needsAttention))
-      .sort((a, b) => a.currentScore - b.currentScore);
-  }, [scopedStudents, studentMetricsMap]);
-
-  const improvingStudents = useMemo(() => {
-    return scopedStudents
+  const gvcnStudentRows = useMemo(() => {
+    const q = gvcnSearch.trim().toLowerCase();
+    return visibleStudents
+      .filter((s) => !q || s.fullName.toLowerCase().includes(q) || s.studentCode.toLowerCase().includes(q))
       .map((s) => {
         const m = studentMetricsMap[s.id];
-        const curr = m?.currentScore ?? 100;
-        const delta = curr - s.previousMonthScore;
-        const posCount = scopedPositive.filter((p) => p.studentId === s.id).length;
-        const hasDoneCommitment = visibleCommitments.some(
-          (c) => c.studentId === s.id && c.status === 'COMPLETED',
-        );
         return {
           student: s,
-          currentScore: curr,
-          delta,
-          posCount,
-          hasDoneCommitment,
+          score: m?.currentScore ?? 100,
+          scoreDelta: m?.scoreDelta ?? 0,
+          deducted: m?.deductedThisMonth ?? 0,
+          violationsMonth: m?.violationCountMonth ?? 0,
           repeatCount: m?.repeatCountMonth ?? 0,
+          needsAttention: m?.needsAttention ?? false,
+          attentionReason: m?.attentionReason ?? 'Ổn định',
         };
       })
-      .sort((a, b) => b.delta * 2 + b.posCount * 3 - (a.delta * 2 + a.posCount * 3))
-      .slice(0, 3);
-  }, [scopedStudents, studentMetricsMap, scopedPositive, visibleCommitments]);
+      .sort((a, b) => a.score - b.score || b.violationsMonth - a.violationsMonth);
+  }, [visibleStudents, studentMetricsMap, gvcnSearch]);
 
-  const repeatStudentsCount = useMemo(
-    () =>
-      scopedStudents.filter((s) => (studentMetricsMap[s.id]?.repeatCountMonth ?? 0) > 0).length,
-    [scopedStudents, studentMetricsMap],
+  const gvcnFilteredViolations = useMemo(() => {
+    return visibleViolations
+      .filter((v) => v.status !== 'CANCELLED')
+      .filter((v) => {
+        if (gvcnTimeFilter === 'TODAY' && !isSameDay(v.occurredAt, today)) return false;
+        if (gvcnTimeFilter === 'WEEK' && !isWithinDays(v.occurredAt, 7, today)) return false;
+        if (gvcnTimeFilter === 'MONTH' && v.monthKey !== currentMonth) return false;
+        if (gvcnCodeFilter !== 'ALL' && v.violationCodeId !== gvcnCodeFilter) return false;
+        if (gvcnLevelFilter !== 'ALL' && String(v.level) !== gvcnLevelFilter) return false;
+        if (gvcnTeacherFilter !== 'ALL' && v.reporterId !== gvcnTeacherFilter) return false;
+        return true;
+      })
+      .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
+  }, [
+    visibleViolations,
+    gvcnTimeFilter,
+    gvcnCodeFilter,
+    gvcnLevelFilter,
+    gvcnTeacherFilter,
+    today,
+    currentMonth,
+  ]);
+
+  const gvcnReporterOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    visibleViolations.forEach((v) => {
+      if (!map.has(v.reporterId)) {
+        map.set(v.reporterId, `${v.reporterName}${v.reporterSubject ? ` (${v.reporterSubject})` : ''}`);
+      }
+    });
+    return Array.from(map.entries());
+  }, [visibleViolations]);
+
+  const handleExportHomeroomExcel = (period: 'WEEK' | 'MONTH') => {
+    const classCode = homeroomClass?.code || 'LopChuNhiem';
+    const relevantViolations = visibleViolations.filter(
+      (v) =>
+        v.status !== 'CANCELLED' &&
+        (period === 'WEEK' ? isWithinDays(v.occurredAt, 7, today) : v.monthKey === currentMonth),
+    );
+    const rows = visibleStudents.map((s) => {
+      const m = studentMetricsMap[s.id];
+      const stuV = relevantViolations.filter((v) => v.studentId === s.id);
+      const periodDeducted = stuV.reduce((acc, v) => acc + v.pointsDeducted, 0);
+      return {
+        'Mã HS': s.studentCode,
+        'Họ và tên': s.fullName,
+        Lớp: s.className,
+        'Kỳ báo cáo': period === 'WEEK' ? '7 ngày gần nhất' : `Tháng ${currentMonth}`,
+        'Điểm khởi đầu': 100,
+        'Điểm trừ trong kỳ': periodDeducted,
+        'Điểm văn minh tháng hiện tại': m?.currentScore ?? 100,
+        'Số lượt vi phạm trong kỳ': stuV.length,
+        'Chi tiết mã lỗi': stuV.map((v) => `${v.violationCode} (-${v.pointsDeducted}đ)`).join('; ') || 'Không có',
+        'Trạng thái': getScoreTier(m?.currentScore ?? 100, settings).label,
+      };
+    });
+    exportToExcel(
+      rows,
+      `BaoCaoDiemVanMinh_${classCode}_${period === 'WEEK' ? 'Tuan' : 'Thang'}_${currentMonth}.xlsx`,
+      `Lop_${classCode}`,
+    );
+    addToast(
+      'success',
+      `Đã xuất file Excel lớp ${classCode} (${period === 'WEEK' ? 'theo tuần' : 'theo tháng'}).`,
+    );
+  };
+
+  const handleExportStudentExcel = (studentId: string, period: 'WEEK' | 'MONTH') => {
+    const stu = visibleStudents.find((s) => s.id === studentId);
+    if (!stu) return;
+    const m = studentMetricsMap[stu.id];
+    const stuV = visibleViolations
+      .filter(
+        (v) =>
+          v.studentId === stu.id &&
+          v.status !== 'CANCELLED' &&
+          (period === 'WEEK' ? isWithinDays(v.occurredAt, 7, today) : v.monthKey === currentMonth),
+      )
+      .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
+
+    const rows =
+      stuV.length > 0
+        ? stuV.map((v) => ({
+            'Mã HS': stu.studentCode,
+            'Họ và tên': stu.fullName,
+            Lớp: stu.className,
+            'Thời gian': new Date(v.occurredAt).toLocaleString('vi-VN'),
+            'Mã lỗi': v.violationCode,
+            'Tên lỗi vi phạm': v.violationNameVi,
+            'Cấp độ': `Cấp ${v.level}`,
+            'Điểm trừ': -v.pointsDeducted,
+            'Giáo viên ghi nhận': v.reporterName,
+            'Môn học': v.reporterSubject || '—',
+            'Mô tả': v.description || '—',
+            'Điểm văn minh tháng': m?.currentScore ?? 100,
+          }))
+        : [
+            {
+              'Mã HS': stu.studentCode,
+              'Họ và tên': stu.fullName,
+              Lớp: stu.className,
+              'Thời gian': period === 'WEEK' ? '7 ngày qua' : `Tháng ${currentMonth}`,
+              'Mã lỗi': 'Không có vi phạm',
+              'Tên lỗi vi phạm': 'Chưa ghi nhận lỗi vi phạm trong kỳ',
+              'Cấp độ': '—',
+              'Điểm trừ': 0,
+              'Giáo viên ghi nhận': '—',
+              'Môn học': '—',
+              'Mô tả': '—',
+              'Điểm văn minh tháng': m?.currentScore ?? 100,
+            },
+          ];
+
+    exportToExcel(
+      rows,
+      `DiemVanMinh_${stu.studentCode}_${period === 'WEEK' ? 'Tuan' : 'Thang'}_${currentMonth}.xlsx`,
+      stu.studentCode,
+    );
+    addToast('success', `Đã xuất Excel cho học sinh ${stu.fullName}.`);
+  };
+
+  // =========================================================================
+  // BGH / ADMIN EXECUTIVE DRILL-DOWN DERIVED DATA
+  // =========================================================================
+  const availableGrades = useMemo(() => {
+    const set = new Set<number>();
+    visibleClasses.forEach((c) => {
+      if (bghLevelEdu === 'ALL' || c.educationLevel === bghLevelEdu) {
+        set.add(c.gradeNumber);
+      }
+    });
+    return Array.from(set).sort((a, b) => a - b);
+  }, [visibleClasses, bghLevelEdu]);
+
+  const availableClassesForFilter = useMemo(() => {
+    return visibleClasses
+      .filter((c) => (bghLevelEdu === 'ALL' ? true : c.educationLevel === bghLevelEdu))
+      .filter((c) => (bghGrade === 'ALL' ? true : c.gradeNumber === bghGrade))
+      .sort((a, b) => a.gradeNumber - b.gradeNumber || a.code.localeCompare(b.code));
+  }, [visibleClasses, bghLevelEdu, bghGrade]);
+
+  const bghScopedStudents = useMemo(() => {
+    return visibleStudents.filter((s) => {
+      if (bghLevelEdu !== 'ALL' && s.educationLevel !== bghLevelEdu) return false;
+      if (bghGrade !== 'ALL' && s.gradeNumber !== bghGrade) return false;
+      if (bghClassId !== 'ALL' && s.classId !== bghClassId) return false;
+      return true;
+    });
+  }, [visibleStudents, bghLevelEdu, bghGrade, bghClassId]);
+
+  const bghScopedStudentIds = useMemo(
+    () => new Set(bghScopedStudents.map((s) => s.id)),
+    [bghScopedStudents],
   );
 
-  // 1. Daily incident trend (12 days, this month vs baseline trend)
-  const dailyTrendData = useMemo(() => {
-    const days: { label: string; thangNay: number; thangTruoc: number }[] = [];
+  const bghScopedViolations = useMemo(() => {
+    return visibleViolations.filter((v) => {
+      if (v.status === 'CANCELLED') return false;
+      if (!bghScopedStudentIds.has(v.studentId)) return false;
+      if (bghMonthFilter === 'CURRENT' && v.monthKey !== currentMonth) return false;
+      if (bghWeekFilter !== 'ALL' && String(getWeekOfMonth(v.occurredAt)) !== bghWeekFilter) {
+        return false;
+      }
+      return true;
+    });
+  }, [visibleViolations, bghScopedStudentIds, bghMonthFilter, bghWeekFilter, currentMonth]);
+
+  const bghAvgScore = useMemo(() => {
+    if (bghScopedStudents.length === 0) return 100;
+    const sum = bghScopedStudents.reduce((acc, s) => {
+      const m = studentMetricsMap[s.id];
+      return acc + (m ? m.currentScore : 100);
+    }, 0);
+    return Number((sum / bghScopedStudents.length).toFixed(1));
+  }, [bghScopedStudents, studentMetricsMap]);
+
+  const bghLevelStats = useMemo(() => {
+    const counts: Record<ViolationLevel, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
+    bghScopedViolations.forEach((v) => {
+      counts[v.level] = (counts[v.level] || 0) + 1;
+    });
+    const total = bghScopedViolations.length;
+    return ([1, 2, 3, 4] as ViolationLevel[]).map((lvl) => ({
+      level: lvl,
+      name: LEVEL_NAMES[lvl],
+      value: counts[lvl],
+      pct: total > 0 ? Math.round((counts[lvl] / total) * 100) : 0,
+      color: LEVEL_COLORS[lvl],
+    }));
+  }, [bghScopedViolations]);
+
+  const bghTop5Codes = useMemo(() => {
+    const map = new Map<
+      string,
+      { code: string; nameVi: string; level: ViolationLevel; count: number; totalPoints: number }
+    >();
+    bghScopedViolations.forEach((v) => {
+      const existing = map.get(v.violationCode);
+      if (existing) {
+        existing.count += 1;
+        existing.totalPoints += v.pointsDeducted;
+      } else {
+        map.set(v.violationCode, {
+          code: v.violationCode,
+          nameVi: v.violationNameVi,
+          level: v.level,
+          count: 1,
+          totalPoints: v.pointsDeducted,
+        });
+      }
+    });
+    return Array.from(map.values())
+      .sort((a, b) => b.count - a.count || b.totalPoints - a.totalPoints)
+      .slice(0, 5);
+  }, [bghScopedViolations]);
+
+  const bghTrend12Days = useMemo(() => {
+    const arr: { label: string; count: number; points: number }[] = [];
     for (let i = 11; i >= 0; i--) {
-      const d = new Date(Date.now() - i * 86400000);
-      const iso = d.toISOString().slice(0, 10);
-      const label = `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`;
-      const actual = scopedViolations.filter((v) => v.occurredAt.slice(0, 10) === iso).length;
-      const positiveOnDay = scopedPositive.filter((p) => p.occurredAt.slice(0, 10) === iso).length;
-      days.push({
-        label,
-        thangNay: actual,
-        thangTruoc: positiveOnDay,
+      const d = new Date(today);
+      d.setDate(today.getDate() - i);
+      const dayKey = d.toISOString().slice(0, 10);
+      const matching = bghScopedViolations.filter((v) => v.occurredAt.slice(0, 10) === dayKey);
+      arr.push({
+        label: `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`,
+        count: matching.length,
+        points: matching.reduce((acc, v) => acc + v.pointsDeducted, 0),
       });
     }
-    return days;
-  }, [scopedViolations, scopedPositive]);
+    return arr;
+  }, [bghScopedViolations, today]);
 
-  // 2. Level Distribution Donut
-  const levelData = useMemo(
-    () => [
-      { name: 'Cấp độ 1 – Nhẹ', value: scopedViolations.filter((v) => v.level === 1).length },
-      { name: 'Cấp độ 2 – Trung bình', value: scopedViolations.filter((v) => v.level === 2).length },
-      { name: 'Cấp độ 3 – Cao', value: scopedViolations.filter((v) => v.level === 3).length },
-      { name: 'Cấp độ 4 – Rất cao', value: scopedViolations.filter((v) => v.level === 4).length },
-    ],
-    [scopedViolations],
-  );
-  const totalLevelIncidents = levelData.reduce((acc, d) => acc + d.value, 0);
-
-  // 3. Behavior Groups Horizontal Bars
-  const groupData = useMemo(() => {
-    const counts: Record<string, number> = {};
-    scopedViolations.forEach((v) => {
-      counts[v.groupName] = (counts[v.groupName] || 0) + 1;
-    });
-    const sorted = Object.entries(counts)
-      .map(([name, value]) => ({ name, value }))
-      .sort((a, b) => b.value - a.value)
-      .slice(0, 5);
-    const max = Math.max(1, ...sorted.map((s) => s.value));
-    return sorted.map((s) => ({ ...s, pct: Math.max(14, Math.round((s.value / max) * 100)) }));
-  }, [scopedViolations]);
-
-  // 4. Average Behavior Score Trend (Green Line + Area)
-  const { scoreTrendData, avgCurrentScore } = useMemo(() => {
-    const prevAvg =
-      scopedStudents.length > 0
-        ? Number(
-            (
-              scopedStudents.reduce((s, x) => s + x.previousMonthScore, 0) / scopedStudents.length
-            ).toFixed(1),
-          )
-        : 89.2;
-    const currAvg =
-      scopedStudents.length > 0
-        ? Number(
-            (
-              scopedStudents.reduce(
-                (s, x) => s + (studentMetricsMap[x.id]?.currentScore ?? 100),
-                0,
-              ) / scopedStudents.length
-            ).toFixed(1),
-          )
-        : 91.4;
-    return {
-      avgCurrentScore: currAvg,
-      scoreTrendData: [
-        { month: 'Tháng 8', diemTB: Math.max(65, Number((prevAvg - 3.5).toFixed(1))) },
-        { month: 'Tháng 9', diemTB: Math.max(68, Number((prevAvg - 1.2).toFixed(1))) },
-        { month: 'Tháng 10', diemTB: prevAvg },
-        { month: 'Tháng 11', diemTB: Number(((prevAvg + currAvg) / 2).toFixed(1)) },
-        { month: 'Tháng hiện tại', diemTB: currAvg },
-      ],
+  // Drill-down cards at current level
+  const drillDownCards = useMemo(() => {
+    const computeAvg = (stus: typeof visibleStudents) => {
+      if (stus.length === 0) return 100;
+      const total = stus.reduce((s, stu) => s + (studentMetricsMap[stu.id]?.currentScore ?? 100), 0);
+      return Number((total / stus.length).toFixed(1));
     };
-  }, [scopedStudents, studentMetricsMap]);
 
-  const currentMonthLabel = useMemo(() => {
-    const now = new Date();
-    return `Tháng ${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()}`;
-  }, []);
+    const countViols = (stus: typeof visibleStudents) => {
+      const ids = new Set(stus.map((s) => s.id));
+      return visibleViolations.filter(
+        (v) =>
+          v.status !== 'CANCELLED' &&
+          ids.has(v.studentId) &&
+          (bghMonthFilter === 'CURRENT' ? v.monthKey === currentMonth : true) &&
+          (bghWeekFilter === 'ALL' ? true : String(getWeekOfMonth(v.occurredAt)) === bghWeekFilter),
+      ).length;
+    };
 
-  const groupIcons = [
-    <UserCheck key="0" className="w-4 h-4 text-[#172B4D]" />,
-    <Users key="1" className="w-4 h-4 text-[#172B4D]" />,
-    <AlertTriangle key="2" className="w-4 h-4 text-[#172B4D]" />,
-    <Building2 key="3" className="w-4 h-4 text-[#172B4D]" />,
-    <MoreHorizontal key="4" className="w-4 h-4 text-[#172B4D]" />,
-  ];
-
-  const getLevelPillCls = (level: number) => {
-    if (level === 1) return 'bg-[#EAF2FF] text-[#2563EB]';
-    if (level === 2) return 'bg-amber-50 text-amber-700';
-    if (level === 3) return 'bg-red-50 text-[#EF4444]';
-    return 'bg-purple-50 text-purple-700';
-  };
-
-  const getStatusPill = (status: string) => {
-    switch (status) {
-      case 'PENDING_VERIFICATION':
-        return { cls: 'bg-amber-50 text-amber-700', label: 'Chờ xác minh' };
-      case 'VERIFIED':
-        return { cls: 'bg-emerald-50 text-[#16A34A]', label: 'Đã xác minh' };
-      case 'ADJUSTED':
-        return { cls: 'bg-[#EAF2FF] text-[#2563EB]', label: 'Đã điều chỉnh' };
-      case 'EXPLANATION_REQUESTED':
-        return { cls: 'bg-orange-50 text-orange-700', label: 'Chờ giải trình' };
-      default:
-        return { cls: 'bg-slate-100 text-slate-500', label: 'Đã hủy' };
+    // Level 0: School -> THCS / THPT
+    if (bghLevelEdu === 'ALL' && bghGrade === 'ALL' && bghClassId === 'ALL') {
+      return (['THCS', 'THPT'] as EducationLevel[]).map((edu) => {
+        const clsList = visibleClasses.filter((c) => c.educationLevel === edu);
+        const stus = visibleStudents.filter((s) => s.educationLevel === edu);
+        return {
+          key: edu,
+          title: edu === 'THCS' ? 'Cấp THCS (Khối 6 – 9)' : 'Cấp THPT (Khối 10 – 12)',
+          subtitle: `${clsList.length} lớp · ${stus.length} học sinh`,
+          avgScore: computeAvg(stus),
+          violations: countViols(stus),
+          onClick: () => {
+            setBghLevelEdu(edu);
+            setBghGrade('ALL');
+            setBghClassId('ALL');
+          },
+        };
+      });
     }
-  };
 
-  return (
-    <div className="space-y-4">
-      {/* 1. Luminous Sky-Blue Greeting Hero Banner with School Illustration & Scope Filters */}
-      <section className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#D9EAFF] via-[#EDF5FF] to-[#DCEBFF] border border-white/80 shadow-[0_3px_14px_rgba(37,99,235,0.07)] px-4 sm:px-6 py-4">
-        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
-          <div className="flex items-center gap-4 min-w-0">
-            <BannerSchoolIllustration className="hidden sm:block w-36 h-[86px] -my-2 -ml-1 shrink-0" />
-            <div className="min-w-0">
-              <h1 className="text-xl sm:text-[24px] font-extrabold text-[#172B4D] tracking-tight font-display">
-                Xin chào, {activeUser?.displayName}
-              </h1>
-              <p className="text-xs sm:text-sm text-[#2C456B] mt-1">
-                Cùng theo dõi, hỗ trợ và phát triển hành vi tích cực của học sinh!
-              </p>
+    // Level 1: Education Level -> Grades (6-9 or 10-12)
+    if (bghGrade === 'ALL' && bghClassId === 'ALL') {
+      return availableGrades.map((g) => {
+        const clsList = visibleClasses.filter((c) => c.gradeNumber === g);
+        const stus = visibleStudents.filter((s) => s.gradeNumber === g);
+        return {
+          key: `grade-${g}`,
+          title: `Khối ${g}`,
+          subtitle: `${clsList.length} lớp · ${stus.length} học sinh`,
+          avgScore: computeAvg(stus),
+          violations: countViols(stus),
+          onClick: () => {
+            setBghGrade(g);
+            setBghClassId('ALL');
+          },
+        };
+      });
+    }
+
+    // Level 2: Grade -> Classes
+    if (bghClassId === 'ALL') {
+      return availableClassesForFilter.map((c) => {
+        const stus = visibleStudents.filter((s) => s.classId === c.id);
+        return {
+          key: c.id,
+          title: `Lớp ${c.code}`,
+          subtitle: `GVCN: ${c.homeroomTeacherName} · ${stus.length} HS`,
+          avgScore: computeAvg(stus),
+          violations: countViols(stus),
+          onClick: () => setBghClassId(c.id),
+        };
+      });
+    }
+
+    return [];
+  }, [
+    bghLevelEdu,
+    bghGrade,
+    bghClassId,
+    bghMonthFilter,
+    bghWeekFilter,
+    currentMonth,
+    availableGrades,
+    availableClassesForFilter,
+    visibleClasses,
+    visibleStudents,
+    visibleViolations,
+    studentMetricsMap,
+  ]);
+
+  const bghAttentionStudents = useMemo(() => {
+    return bghScopedStudents
+      .map((s) => studentMetricsMap[s.id])
+      .filter((m): m is NonNullable<typeof m> => Boolean(m && (m.needsAttention || m.currentScore < 95)))
+      .sort((a, b) => a.currentScore - b.currentScore)
+      .slice(0, 6);
+  }, [bghScopedStudents, studentMetricsMap]);
+
+  const bghScopedAlerts = useMemo(() => {
+    return visibleAlerts
+      .filter((a) => a.status !== 'RESOLVED' && bghScopedStudentIds.has(a.studentId))
+      .slice(0, 5);
+  }, [visibleAlerts, bghScopedStudentIds]);
+
+  const activeScopeTitle = useMemo(() => {
+    if (bghClassId !== 'ALL') {
+      const cls = visibleClasses.find((c) => c.id === bghClassId);
+      return cls ? `Lớp ${cls.code} (${cls.educationLevel})` : 'Lớp học';
+    }
+    if (bghGrade !== 'ALL') return `Khối ${bghGrade} (${bghGrade <= 9 ? 'THCS' : 'THPT'})`;
+    if (bghLevelEdu !== 'ALL') return bghLevelEdu === 'THCS' ? 'Cấp THCS (Khối 6–9)' : 'Cấp THPT (Khối 10–12)';
+    return 'Toàn trường (THCS & THPT)';
+  }, [bghLevelEdu, bghGrade, bghClassId, visibleClasses]);
+
+  // =========================================================================
+  // RENDER: GVCN HOME VIEW
+  // =========================================================================
+  if (role === 'GVCN') {
+    const classAvg =
+      gvcnStudentRows.length > 0
+        ? (
+            gvcnStudentRows.reduce((s, r) => s + r.score, 0) / gvcnStudentRows.length
+          ).toFixed(1)
+        : '100.0';
+    const totalViolMonth = visibleViolations.filter(
+      (v) => v.status !== 'CANCELLED' && v.monthKey === currentMonth,
+    ).length;
+    const attentionCount = gvcnStudentRows.filter((r) => r.needsAttention).length;
+
+    return (
+      <div className="space-y-5">
+        {/* Hero Banner */}
+        <section className="relative overflow-hidden rounded-[20px] bg-gradient-to-r from-[#D9EAFF] via-[#EDF5FF] to-[#DCEBFF] border border-blue-200/70 shadow-sm px-5 sm:px-7 py-5">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 relative z-10">
+            <div className="flex items-center gap-4">
+              <BannerSchoolIllustration className="hidden sm:block w-36 h-20 shrink-0" />
+              <div>
+                <p className="text-xs font-bold uppercase tracking-wider text-[#2563EB]">
+                  Không gian Giáo viên Chủ nhiệm · {homeroomClass ? `Lớp ${homeroomClass.code}` : 'Lớp chủ nhiệm'}
+                </p>
+                <h1 className="text-xl sm:text-2xl font-extrabold text-[#172B4D] tracking-tight mt-0.5">
+                  Xin chào, {activeUser?.displayName}
+                </h1>
+                <p className="text-xs sm:text-sm text-slate-600 mt-1">
+                  Theo dõi điểm văn minh tháng ({currentMonth}) của toàn bộ học sinh lớp {homeroomClass?.code || ''} (khởi đầu 100đ, trừ theo cấp độ 1–4).
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <Button variant="secondary" size="sm" onClick={() => handleExportHomeroomExcel('WEEK')}>
+                <FileSpreadsheet className="w-4 h-4 text-[#16A34A]" />
+                Excel lớp (Tuần)
+              </Button>
+              <Button variant="secondary" size="sm" onClick={() => handleExportHomeroomExcel('MONTH')}>
+                <Download className="w-4 h-4 text-[#2563EB]" />
+                Excel lớp (Tháng)
+              </Button>
+              <Button variant="brand" size="sm" onClick={() => setQuickEntryOpen(true)}>
+                <PenLine className="w-4 h-4" />
+                Ghi nhận lỗi nhanh
+              </Button>
             </div>
           </div>
+        </section>
 
-          {/* Inline Academic Filter Controls */}
-          <div className="flex flex-wrap items-end gap-2.5 shrink-0">
+        {/* 4 Summary KPIs */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+          <div className="eb-card p-4">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-slate-500">Sĩ số lớp chủ nhiệm</span>
+              <span className="w-8 h-8 rounded-xl bg-[#EAF2FF] text-[#2563EB] flex items-center justify-center">
+                <Users className="w-4 h-4" />
+              </span>
+            </div>
+            <p className="text-2xl font-extrabold text-[#172B4D] tabular-nums mt-2">
+              {visibleStudents.length}
+            </p>
+            <p className="text-[11px] text-slate-500 mt-0.5">Lớp {homeroomClass?.code || '—'}</p>
+          </div>
+
+          <div className="eb-card p-4">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-slate-500">Điểm văn minh TB lớp</span>
+              <span className="w-8 h-8 rounded-xl bg-emerald-50 text-[#16A34A] flex items-center justify-center">
+                <GraduationCap className="w-4 h-4" />
+              </span>
+            </div>
+            <p className="text-2xl font-extrabold text-[#172B4D] tabular-nums mt-2">{classAvg}/100</p>
+            <p className="text-[11px] text-slate-500 mt-0.5">Khởi đầu tháng 100 điểm</p>
+          </div>
+
+          <div className="eb-card p-4">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-slate-500">Tổng lượt vi phạm tháng</span>
+              <span className="w-8 h-8 rounded-xl bg-amber-50 text-[#D97706] flex items-center justify-center">
+                <ClipboardList className="w-4 h-4" />
+              </span>
+            </div>
+            <p className="text-2xl font-extrabold text-[#172B4D] tabular-nums mt-2">{totalViolMonth}</p>
+            <p className="text-[11px] text-slate-500 mt-0.5">Ghi nhận bởi mọi giáo viên</p>
+          </div>
+
+          <div className="eb-card p-4">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-slate-500">Học sinh cần lưu ý</span>
+              <span className="w-8 h-8 rounded-xl bg-red-50 text-[#EF4444] flex items-center justify-center">
+                <AlertTriangle className="w-4 h-4" />
+              </span>
+            </div>
+            <p className="text-2xl font-extrabold text-[#EF4444] tabular-nums mt-2">{attentionCount}</p>
+            <p className="text-[11px] text-slate-500 mt-0.5">Điểm giảm hoặc tái phạm</p>
+          </div>
+        </div>
+
+        {/* Full Homeroom Class Student List */}
+        <section className="eb-card overflow-hidden">
+          <div className="px-5 py-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <label className="block text-[11px] font-semibold text-[#3B557E] mb-1">
-                Năm học
-              </label>
+              <h2 className="text-base font-bold text-[#172B4D]">
+                Danh sách toàn bộ học sinh lớp {homeroomClass?.code || ''} ({gvcnStudentRows.length} HS)
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Bấm vào từng học sinh để xem chi tiết toàn bộ lỗi do tất cả giáo viên ghi nhận và xuất báo cáo cá nhân.
+              </p>
+            </div>
+            <input
+              type="search"
+              value={gvcnSearch}
+              onChange={(e) => setGvcnSearch(e.target.value)}
+              placeholder="Tìm tên hoặc mã học sinh..."
+              className={`${inputCls} sm:w-64`}
+            />
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead>
+                <tr className="bg-slate-50/80 border-b border-slate-100 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                  <th className="py-3 px-4">Học sinh</th>
+                  <th className="py-3 px-4">Điểm văn minh tháng</th>
+                  <th className="py-3 px-4 text-center">Tổng lượt vi phạm</th>
+                  <th className="py-3 px-4 text-center">Biến động điểm</th>
+                  <th className="py-3 px-4">Đánh giá</th>
+                  <th className="py-3 px-4 text-right">Thao tác</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {gvcnStudentRows.map(({ student, score, scoreDelta, deducted, violationsMonth, repeatCount }) => {
+                  const tier = getScoreTier(score, settings);
+                  const barTone =
+                    score >= settings.goodThreshold
+                      ? 'success'
+                      : score >= settings.adjustThreshold
+                        ? 'blue'
+                        : score >= settings.warningThreshold
+                          ? 'warning'
+                          : 'danger';
+                  return (
+                    <tr
+                      key={student.id}
+                      onClick={() => navigate('student-profile', { studentId: student.id })}
+                      className="hover:bg-[#F5F9FF] transition-colors cursor-pointer group"
+                    >
+                      <td className="py-3.5 px-4">
+                        <div className="flex items-center gap-3">
+                          <Avatar name={student.fullName} size="sm" />
+                          <div>
+                            <p className="font-bold text-[#172B4D] group-hover:text-[#2563EB] transition-colors">
+                              {student.fullName}
+                            </p>
+                            <p className="text-[11px] text-slate-400 font-mono">{student.studentCode}</p>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="py-3.5 px-4 min-w-[180px]">
+                        <div className="flex items-center justify-between text-xs mb-1">
+                          <span className="font-extrabold text-[#172B4D] tabular-nums">{score}/100đ</span>
+                          {deducted > 0 && (
+                            <span className="text-[11px] font-bold text-[#EF4444] tabular-nums">
+                              -{deducted}đ tháng này
+                            </span>
+                          )}
+                        </div>
+                        <ProgressBar value={score} tone={barTone} height="sm" />
+                      </td>
+                      <td className="py-3.5 px-4 text-center tabular-nums">
+                        <span className="font-bold text-[#172B4D]">{violationsMonth}</span>
+                        {repeatCount > 0 && (
+                          <span className="ml-1.5 text-[11px] font-bold text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded">
+                            {repeatCount} tái phạm
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-3.5 px-4 text-center tabular-nums">
+                        <span
+                          className={`inline-flex items-center gap-1 text-xs font-bold ${
+                            scoreDelta > 0
+                              ? 'text-[#16A34A]'
+                              : scoreDelta < 0
+                                ? 'text-[#EF4444]'
+                                : 'text-slate-500'
+                          }`}
+                        >
+                          {scoreDelta > 0 ? (
+                            <TrendingUp className="w-3.5 h-3.5" />
+                          ) : scoreDelta < 0 ? (
+                            <TrendingDown className="w-3.5 h-3.5" />
+                          ) : null}
+                          {scoreDelta > 0 ? `+${scoreDelta}` : scoreDelta}đ vs T.trước
+                        </span>
+                      </td>
+                      <td className="py-3.5 px-4">
+                        <span
+                          className={`inline-flex px-2 py-0.5 rounded-md text-[11px] font-bold ${
+                            tier.tone === 'success'
+                              ? 'bg-emerald-50 text-[#16A34A]'
+                              : tier.tone === 'info'
+                                ? 'bg-[#EAF2FF] text-[#2563EB]'
+                                : tier.tone === 'warning'
+                                  ? 'bg-amber-50 text-amber-700'
+                                  : 'bg-red-50 text-[#EF4444]'
+                          }`}
+                        >
+                          {tier.label}
+                        </span>
+                      </td>
+                      <td
+                        className="py-3.5 px-4 text-right whitespace-nowrap"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <div className="inline-flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleExportStudentExcel(student.id, 'MONTH')}
+                            className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 hover:text-[#172B4D] cursor-pointer"
+                            title="Xuất Excel tháng của học sinh"
+                          >
+                            Excel
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => navigate('student-profile', { studentId: student.id })}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#EAF2FF] text-[#2563EB] text-xs font-bold hover:bg-blue-100 cursor-pointer"
+                          >
+                            Chi tiết lỗi
+                            <ChevronRight className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        {/* All Violations in Homeroom Class (by ALL teachers) with Multi-Filters */}
+        <section className="eb-card overflow-hidden">
+          <div className="px-5 py-4 border-b border-slate-100 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Filter className="w-4 h-4 text-[#2563EB]" />
+                <h2 className="text-base font-bold text-[#172B4D]">
+                  Tất cả lỗi vi phạm trong lớp ({gvcnFilteredViolations.length})
+                </h2>
+              </div>
+              <span className="text-xs text-slate-500">
+                Tổng hợp từ GVCN và toàn bộ GVBM giảng dạy tại lớp
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
               <select
-                value={selectedYearId}
-                onChange={(e) => setSelectedYearId(e.target.value)}
-                className="h-9 rounded-xl bg-white/95 border border-blue-200/80 px-3 text-xs font-bold text-[#172B4D] focus:border-[#3B82F6] focus:outline-none cursor-pointer shadow-2xs"
+                value={gvcnTimeFilter}
+                onChange={(e) => setGvcnTimeFilter(e.target.value as typeof gvcnTimeFilter)}
+                className={inputCls}
+                aria-label="Lọc theo thời gian"
               >
-                {schoolYears.map((y) => (
-                  <option key={y.id} value={y.id}>
-                    {y.name.replace('Năm học ', '')}
+                <option value="ALL">Tất cả thời gian</option>
+                <option value="TODAY">Hôm nay</option>
+                <option value="WEEK">7 ngày qua (Tuần)</option>
+                <option value="MONTH">Tháng hiện tại</option>
+              </select>
+
+              <select
+                value={gvcnCodeFilter}
+                onChange={(e) => setGvcnCodeFilter(e.target.value)}
+                className={inputCls}
+                aria-label="Lọc theo mã lỗi"
+              >
+                <option value="ALL">Tất cả mã lỗi</option>
+                {violationCodes.map((vc) => (
+                  <option key={vc.id} value={vc.id}>
+                    {vc.code} – {vc.nameVi}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                value={gvcnLevelFilter}
+                onChange={(e) => setGvcnLevelFilter(e.target.value)}
+                className={inputCls}
+                aria-label="Lọc theo cấp độ"
+              >
+                <option value="ALL">Tất cả cấp độ</option>
+                <option value="1">Cấp 1 (-2đ)</option>
+                <option value="2">Cấp 2 (-5đ)</option>
+                <option value="3">Cấp 3 (-7đ)</option>
+                <option value="4">Cấp 4 (-10đ)</option>
+              </select>
+
+              <select
+                value={gvcnTeacherFilter}
+                onChange={(e) => setGvcnTeacherFilter(e.target.value)}
+                className={inputCls}
+                aria-label="Lọc theo giáo viên"
+              >
+                <option value="ALL">Tất cả giáo viên</option>
+                {gvcnReporterOptions.map(([id, label]) => (
+                  <option key={id} value={id}>
+                    {label}
                   </option>
                 ))}
               </select>
             </div>
+          </div>
 
-            <div>
-              <label className="block text-[11px] font-semibold text-[#3B557E] mb-1">
-                Học kỳ
-              </label>
-              <select
-                value={selectedSemester}
-                onChange={(e) => setSelectedSemester(e.target.value)}
-                className="h-9 rounded-xl bg-white/95 border border-blue-200/80 px-3 text-xs font-bold text-[#172B4D] focus:border-[#3B82F6] focus:outline-none cursor-pointer shadow-2xs"
-              >
-                <option value="Học kỳ I">Học kỳ I</option>
-                <option value="Học kỳ II">Học kỳ II</option>
-                <option value="Cả năm">Cả năm</option>
-              </select>
+          {gvcnFilteredViolations.length === 0 ? (
+            <EmptyState
+              title="Không có lỗi vi phạm phù hợp bộ lọc"
+              description="Thay đổi bộ lọc thời gian, mã lỗi, cấp độ hoặc giáo viên để xem các ghi nhận khác."
+            />
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead>
+                  <tr className="bg-slate-50/70 border-b border-slate-100 text-[11px] font-bold text-slate-500">
+                    <th className="py-3 px-4">Thời gian</th>
+                    <th className="py-3 px-4">Học sinh</th>
+                    <th className="py-3 px-4">Mã lỗi & Nội dung</th>
+                    <th className="py-3 px-4">Cấp độ</th>
+                    <th className="py-3 px-4">Giáo viên ghi nhận</th>
+                    <th className="py-3 px-4 text-right">Điểm trừ</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {gvcnFilteredViolations.map((v) => (
+                    <tr
+                      key={v.id}
+                      onClick={() => setSelectedViolationId(v.id)}
+                      className="hover:bg-[#F5F9FF] cursor-pointer transition-colors"
+                    >
+                      <td className="py-3 px-4 text-xs text-slate-500 tabular-nums whitespace-nowrap">
+                        {new Date(v.occurredAt).toLocaleString('vi-VN', {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                          day: '2-digit',
+                          month: '2-digit',
+                        })}
+                      </td>
+                      <td className="py-3 px-4 font-bold text-[#172B4D] whitespace-nowrap">
+                        {v.studentName}
+                      </td>
+                      <td className="py-3 px-4">
+                        <span className="font-mono text-xs font-bold text-[#2563EB] mr-1.5">
+                          {v.violationCode}
+                        </span>
+                        <span className="text-slate-700 font-medium">{v.violationNameVi}</span>
+                        {v.repeatCount >= 2 && (
+                          <span className="ml-1.5 text-[10px] font-bold text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded">
+                            Lần {v.repeatCount}/tháng
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-3 px-4">
+                        <LevelLabel level={v.level} />
+                      </td>
+                      <td className="py-3 px-4 text-xs text-slate-600">
+                        <div className="font-semibold text-[#172B4D]">{v.reporterName}</div>
+                        <div className="text-[11px] text-slate-400">{v.reporterSubject || 'Giáo viên'}</div>
+                      </td>
+                      <td className="py-3 px-4 text-right font-extrabold text-[#EF4444] tabular-nums">
+                        -{v.pointsDeducted}đ
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
+          )}
+        </section>
+      </div>
+    );
+  }
 
-            <div>
-              <label className="block text-[11px] font-semibold text-[#3B557E] mb-1">Lớp</label>
+  // =========================================================================
+  // RENDER: GVBM FAST RECORDING HOME VIEW
+  // =========================================================================
+  if (role === 'GVBM') {
+    const myViolations = visibleViolations
+      .filter((v) => v.status !== 'CANCELLED')
+      .filter((v) => (gvbmClassFilter === 'ALL' ? true : v.classId === gvbmClassFilter))
+      .filter((v) => {
+        if (gvbmTimeFilter === 'TODAY') return isSameDay(v.occurredAt, today);
+        if (gvbmTimeFilter === 'WEEK') return isWithinDays(v.occurredAt, 7, today);
+        if (gvbmTimeFilter === 'MONTH') return v.monthKey === currentMonth;
+        return true;
+      })
+      .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
+
+    const myRecordedCount = visibleViolations.filter(
+      (v) => v.reporterId === activeUser?.uid && v.status !== 'CANCELLED',
+    ).length;
+
+    return (
+      <div className="space-y-5">
+        <section className="relative overflow-hidden rounded-[20px] bg-gradient-to-r from-[#D9EAFF] via-[#EDF5FF] to-[#DCEBFF] border border-blue-200/70 shadow-sm px-5 sm:px-7 py-6">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 relative z-10">
+            <div className="flex items-center gap-4">
+              <BannerSchoolIllustration className="hidden sm:block w-36 h-20 shrink-0" />
+              <div>
+                <p className="text-xs font-bold uppercase tracking-wider text-[#2563EB]">
+                  Giáo viên Bộ môn · Môn {activeUser?.subject || teachers.find((t) => t.userId === activeUser?.uid)?.subject || 'Giảng dạy'}
+                </p>
+                <h1 className="text-xl sm:text-2xl font-extrabold text-[#172B4D] tracking-tight mt-0.5">
+                  Xin chào, {activeUser?.displayName}
+                </h1>
+                <p className="text-xs sm:text-sm text-slate-600 mt-1">
+                  Chọn lớp → Chọn một hoặc nhiều học sinh → Chọn mã lỗi → Xác nhận gửi GVCN & Phụ huynh trong 10 giây.
+                </p>
+              </div>
+            </div>
+            <Button variant="brand" size="lg" onClick={() => setQuickEntryOpen(true)}>
+              <PenLine className="w-5 h-5" />
+              Ghi nhận lỗi vi phạm nhanh
+            </Button>
+          </div>
+        </section>
+
+        {/* Assigned classes quick access */}
+        <section className="space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-base font-bold text-[#172B4D]">
+              Các lớp được phân công giảng dạy ({visibleClasses.length} lớp)
+            </h2>
+            <span className="text-xs text-slate-500">
+              Bạn đã ghi nhận <strong>{myRecordedCount}</strong> lượt vi phạm
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+            {visibleClasses.map((cls) => {
+              const clsStus = visibleStudents.filter((s) => s.classId === cls.id);
+              const avg =
+                clsStus.length > 0
+                  ? (
+                      clsStus.reduce((acc, s) => acc + (studentMetricsMap[s.id]?.currentScore ?? 100), 0) /
+                      clsStus.length
+                    ).toFixed(1)
+                  : '100.0';
+              return (
+                <div key={cls.id} className="eb-card p-4 flex flex-col justify-between gap-3">
+                  <div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-base font-extrabold text-[#172B4D]">Lớp {cls.code}</span>
+                      <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-[#EAF2FF] text-[#2563EB]">
+                        {cls.educationLevel}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-500 mt-1">GVCN: {cls.homeroomTeacherName}</p>
+                    <p className="text-xs text-slate-500">
+                      Sĩ số: {clsStus.length} HS · Điểm TB: <strong className="text-[#172B4D]">{avg}</strong>
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 pt-2 border-t border-slate-100">
+                    <Button size="sm" variant="brand" className="flex-1" onClick={() => setQuickEntryOpen(true)}>
+                      <PenLine className="w-3.5 h-3.5" />
+                      Ghi lỗi
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => navigate('class-detail', { classId: cls.id })}
+                    >
+                      Xem lớp
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Recent violations recorded */}
+        <section className="eb-card overflow-hidden">
+          <div className="px-5 py-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <h2 className="text-base font-bold text-[#172B4D]">
+              Lịch sử ghi nhận vi phạm tại các lớp phụ trách ({myViolations.length})
+            </h2>
+            <div className="flex items-center gap-2">
               <select
-                value={classFilter}
-                onChange={(e) => setClassFilter(e.target.value)}
-                className="h-9 rounded-xl bg-white/95 border border-blue-200/80 px-3 text-xs font-bold text-[#172B4D] focus:border-[#3B82F6] focus:outline-none cursor-pointer shadow-2xs"
+                value={gvbmClassFilter}
+                onChange={(e) => setGvbmClassFilter(e.target.value)}
+                className={`${inputCls} w-36`}
               >
-                <option value="ALL">Tất cả</option>
+                <option value="ALL">Tất cả lớp</option>
                 {visibleClasses.map((c) => (
                   <option key={c.id} value={c.id}>
                     Lớp {c.code}
                   </option>
                 ))}
               </select>
+              <select
+                value={gvbmTimeFilter}
+                onChange={(e) => setGvbmTimeFilter(e.target.value as typeof gvbmTimeFilter)}
+                className={`${inputCls} w-36`}
+              >
+                <option value="ALL">Tất cả</option>
+                <option value="TODAY">Hôm nay</option>
+                <option value="WEEK">7 ngày qua</option>
+                <option value="MONTH">Tháng này</option>
+              </select>
             </div>
+          </div>
 
-            <div className="h-9 rounded-xl bg-white/95 border border-blue-200/80 px-3 inline-flex items-center gap-1.5 text-xs font-bold text-[#172B4D] shadow-2xs">
-              <Calendar className="w-3.5 h-3.5 text-[#3B82F6]" />
-              <span className="tabular-nums">{currentMonthLabel}</span>
+          {myViolations.length === 0 ? (
+            <EmptyState
+              title="Chưa có lỗi vi phạm nào trong khoảng thời gian này"
+              description="Nhấn nút Ghi nhận lỗi vi phạm nhanh để báo cáo lỗi cho GVCN và Phụ huynh."
+              action={
+                <Button variant="brand" onClick={() => setQuickEntryOpen(true)}>
+                  <PenLine className="w-4 h-4" />
+                  Ghi nhận lỗi nhanh
+                </Button>
+              }
+            />
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead>
+                  <tr className="bg-slate-50/70 border-b border-slate-100 text-[11px] font-bold text-slate-500">
+                    <th className="py-3 px-4">Thời gian</th>
+                    <th className="py-3 px-4">Học sinh & Lớp</th>
+                    <th className="py-3 px-4">Mã lỗi</th>
+                    <th className="py-3 px-4">Cấp độ</th>
+                    <th className="py-3 px-4">Người ghi nhận</th>
+                    <th className="py-3 px-4 text-right">Điểm trừ</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {myViolations.map((v) => (
+                    <tr
+                      key={v.id}
+                      onClick={() => setSelectedViolationId(v.id)}
+                      className="hover:bg-[#F5F9FF] cursor-pointer"
+                    >
+                      <td className="py-3 px-4 text-xs text-slate-500 tabular-nums whitespace-nowrap">
+                        {new Date(v.occurredAt).toLocaleString('vi-VN', {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                          day: '2-digit',
+                          month: '2-digit',
+                        })}
+                      </td>
+                      <td className="py-3 px-4">
+                        <span className="font-bold text-[#172B4D]">{v.studentName}</span>
+                        <span className="ml-2 text-xs text-slate-500">{v.className}</span>
+                      </td>
+                      <td className="py-3 px-4">
+                        <span className="font-mono text-xs font-bold text-[#2563EB] mr-1.5">
+                          {v.violationCode}
+                        </span>
+                        <span className="text-slate-700">{v.violationNameVi}</span>
+                      </td>
+                      <td className="py-3 px-4">
+                        <LevelLabel level={v.level} />
+                      </td>
+                      <td className="py-3 px-4 text-xs text-slate-600">{v.reporterName}</td>
+                      <td className="py-3 px-4 text-right font-extrabold text-[#EF4444] tabular-nums">
+                        -{v.pointsDeducted}đ
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
+          )}
+        </section>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // RENDER: BGH / ADMIN EXECUTIVE DASHBOARD WITH DRILL-DOWN
+  // =========================================================================
+  const repeatViolationsCount = bghScopedViolations.filter((v) => v.isRepeat).length;
+  const severeViolationsCount = bghScopedViolations.filter((v) => v.level >= 3).length;
+  const maxTopCodeCount = bghTop5Codes[0]?.count || 1;
+  const recentViolations = [...bghScopedViolations]
+    .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt))
+    .slice(0, 6);
+
+  return (
+    <div className="space-y-5">
+      {/* Sky-blue Luminous Executive Greeting Banner */}
+      <section className="relative overflow-hidden rounded-[20px] bg-gradient-to-r from-[#D9EAFF] via-[#EDF5FF] to-[#DCEBFF] border border-blue-200/70 shadow-sm px-5 sm:px-7 py-5">
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 relative z-10">
+          <div className="flex items-center gap-4">
+            <BannerSchoolIllustration className="hidden sm:block w-36 h-20 shrink-0" />
+            <div>
+              <p className="text-xs font-bold uppercase tracking-wider text-[#2563EB]">
+                {role === 'BGH' ? 'Dashboard Điều hành Ban Giám Hiệu' : 'Dashboard Quản trị Toàn trường'} · {activeScopeTitle}
+              </p>
+              <h1 className="text-xl sm:text-2xl font-extrabold text-[#172B4D] tracking-tight mt-0.5">
+                Xin chào, {activeUser?.displayName}
+              </h1>
+              <p className="text-xs sm:text-sm text-slate-600 mt-1">
+                Thang điểm văn minh tháng: khởi đầu <strong>100đ</strong> · Cấp 1 (-2đ), Cấp 2 (-5đ), Cấp 3 (-7đ), Cấp 4 (-10đ).
+              </p>
+            </div>
+          </div>
+
+          {/* Global Multi-Filter Strip: Month, Week, Education Level, Grade, Class */}
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+            <select
+              value={bghMonthFilter}
+              onChange={(e) => setBghMonthFilter(e.target.value as 'CURRENT' | 'ALL')}
+              className="rounded-xl bg-white/95 border border-blue-200/80 px-3 py-2 text-xs font-semibold text-[#172B4D] focus:outline-none focus:ring-2 focus:ring-[#3B82F6]"
+              aria-label="Lọc tháng"
+            >
+              <option value="CURRENT">Tháng {currentMonth}</option>
+              <option value="ALL">Tất cả tháng</option>
+            </select>
+
+            <select
+              value={bghWeekFilter}
+              onChange={(e) => setBghWeekFilter(e.target.value as typeof bghWeekFilter)}
+              className="rounded-xl bg-white/95 border border-blue-200/80 px-3 py-2 text-xs font-semibold text-[#172B4D] focus:outline-none focus:ring-2 focus:ring-[#3B82F6]"
+              aria-label="Lọc tuần"
+            >
+              <option value="ALL">Tất cả tuần</option>
+              <option value="1">Tuần 1</option>
+              <option value="2">Tuần 2</option>
+              <option value="3">Tuần 3</option>
+              <option value="4">Tuần 4</option>
+            </select>
+
+            <select
+              value={bghLevelEdu}
+              onChange={(e) => {
+                setBghLevelEdu(e.target.value as 'ALL' | EducationLevel);
+                setBghGrade('ALL');
+                setBghClassId('ALL');
+              }}
+              className="rounded-xl bg-white/95 border border-blue-200/80 px-3 py-2 text-xs font-semibold text-[#172B4D] focus:outline-none focus:ring-2 focus:ring-[#3B82F6]"
+              aria-label="Lọc cấp học"
+            >
+              <option value="ALL">Tất cả cấp học</option>
+              <option value="THCS">Cấp THCS (6–9)</option>
+              <option value="THPT">Cấp THPT (10–12)</option>
+            </select>
+
+            <select
+              value={bghGrade === 'ALL' ? 'ALL' : String(bghGrade)}
+              onChange={(e) => {
+                const v = e.target.value;
+                setBghGrade(v === 'ALL' ? 'ALL' : Number(v));
+                setBghClassId('ALL');
+              }}
+              className="rounded-xl bg-white/95 border border-blue-200/80 px-3 py-2 text-xs font-semibold text-[#172B4D] focus:outline-none focus:ring-2 focus:ring-[#3B82F6]"
+              aria-label="Lọc khối"
+            >
+              <option value="ALL">Tất cả khối</option>
+              {availableGrades.map((g) => (
+                <option key={g} value={String(g)}>
+                  Khối {g}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={bghClassId}
+              onChange={(e) => setBghClassId(e.target.value)}
+              className="rounded-xl bg-white/95 border border-blue-200/80 px-3 py-2 text-xs font-semibold text-[#172B4D] focus:outline-none focus:ring-2 focus:ring-[#3B82F6]"
+              aria-label="Lọc lớp"
+            >
+              <option value="ALL">Tất cả lớp</option>
+              {availableClassesForFilter.map((c) => (
+                <option key={c.id} value={c.id}>
+                  Lớp {c.code}
+                </option>
+              ))}
+            </select>
           </div>
         </div>
       </section>
 
-      {/* 2. Main Split: Left 9 Cols (8 KPIs + 4 Charts) & Right 3 Cols (Alerts + Improving Students) */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
-        {/* LEFT 9 COLUMNS */}
-        <div className="xl:col-span-9 space-y-4">
-          {/* 8 Compact KPI Cards */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 gap-3">
-            <CompactKpiCard
-              icon={<Users className="w-5 h-5 text-[#2563EB]" />}
-              iconBg="bg-[#EBF3FF]"
-              value={scopedStudents.length}
-              label="Tổng học sinh"
-              trend="+2,1%"
-              trendTone="green"
-              trendDir="up"
-              onClick={() => navigate('students')}
-            />
-            <CompactKpiCard
-              icon={<ClipboardList className="w-5 h-5 text-[#6366F1]" />}
-              iconBg="bg-[#EEF2FF]"
-              value={scopedViolations.length}
-              label="Sự việc trong tháng"
-              trend={scopedViolations.length > 0 ? `${scopedViolations.length} bản ghi` : undefined}
-              trendTone="red"
-              trendDir="up"
-              onClick={() => navigate('violations')}
-            />
-            <CompactKpiCard
-              icon={<CalendarDays className="w-5 h-5 text-[#0284C7]" />}
-              iconBg="bg-[#E0F2FE]"
-              value={todayIncidents}
-              label="Sự việc hôm nay"
-              trend={todayIncidents === 0 ? 'Ổn định' : `${todayIncidents} mới`}
-              trendTone={todayIncidents === 0 ? 'green' : 'red'}
-              trendDir={todayIncidents === 0 ? 'down' : 'up'}
-              onClick={() => navigate('violations')}
-            />
-            <CompactKpiCard
-              icon={<Users className="w-5 h-5 text-[#EC4899]" />}
-              iconBg="bg-[#FCE7F3]"
-              value={studentsNeedingSupport.length}
-              label="Học sinh cần quan tâm"
-              trend={studentsNeedingSupport.length > 0 ? `+${studentsNeedingSupport.length}` : '0'}
-              trendTone={studentsNeedingSupport.length > 0 ? 'red' : 'green'}
-              trendDir={studentsNeedingSupport.length > 0 ? 'up' : undefined}
-              onClick={() => navigate('students')}
-            />
-            <CompactKpiCard
-              icon={<Repeat className="w-5 h-5 text-[#F97316]" />}
-              iconBg="bg-[#FFEDD5]"
-              value={repeatStudentsCount}
-              label="Học sinh tái phạm"
-              trend={repeatStudentsCount > 0 ? `+${repeatStudentsCount}` : '0'}
-              trendTone={repeatStudentsCount > 0 ? 'red' : 'green'}
-              trendDir={repeatStudentsCount > 0 ? 'up' : undefined}
-              onClick={() => navigate('violations')}
-            />
-            <CompactKpiCard
-              icon={<Clock className="w-5 h-5 text-[#D97706]" />}
-              iconBg="bg-[#FEF3C7]"
-              value={pendingVerify}
-              label="Chờ xác minh"
-              onClick={() => navigate('verification')}
-            />
-            <CompactKpiCard
-              icon={<AlertTriangle className="w-5 h-5 text-[#EF4444]" />}
-              iconBg="bg-[#FEE2E2]"
-              value={severeAlerts}
-              label="Cảnh báo nghiêm trọng"
-              onClick={() => navigate('alerts')}
-            />
-            <CompactKpiCard
-              icon={<Sprout className="w-5 h-5 text-[#16A34A]" />}
-              iconBg="bg-[#DCFCE7]"
-              value={scopedPositive.length}
-              label="Hành vi tích cực"
-              trend="+18,2%"
-              trendTone="green"
-              trendDir="up"
-              onClick={() => navigate('positive')}
-            />
+      {/* Interactive Hierarchical Drill-Down Breadcrumb + Cards */}
+      <section className="eb-card p-4 sm:p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5 text-xs sm:text-sm font-semibold">
+            <button
+              type="button"
+              onClick={() => {
+                setBghLevelEdu('ALL');
+                setBghGrade('ALL');
+                setBghClassId('ALL');
+              }}
+              className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
+                bghLevelEdu === 'ALL' && bghGrade === 'ALL' && bghClassId === 'ALL'
+                  ? 'bg-[#172B4D] text-white'
+                  : 'text-[#2563EB] hover:bg-[#EAF2FF]'
+              }`}
+            >
+              Toàn trường
+            </button>
+            {bghLevelEdu !== 'ALL' && (
+              <>
+                <ChevronRight className="w-4 h-4 text-slate-400" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBghGrade('ALL');
+                    setBghClassId('ALL');
+                  }}
+                  className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
+                    bghGrade === 'ALL' && bghClassId === 'ALL'
+                      ? 'bg-[#172B4D] text-white'
+                      : 'text-[#2563EB] hover:bg-[#EAF2FF]'
+                  }`}
+                >
+                  Cấp {bghLevelEdu}
+                </button>
+              </>
+            )}
+            {bghGrade !== 'ALL' && (
+              <>
+                <ChevronRight className="w-4 h-4 text-slate-400" />
+                <button
+                  type="button"
+                  onClick={() => setBghClassId('ALL')}
+                  className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
+                    bghClassId === 'ALL'
+                      ? 'bg-[#172B4D] text-white'
+                      : 'text-[#2563EB] hover:bg-[#EAF2FF]'
+                  }`}
+                >
+                  Khối {bghGrade}
+                </button>
+              </>
+            )}
+            {bghClassId !== 'ALL' && (
+              <>
+                <ChevronRight className="w-4 h-4 text-slate-400" />
+                <span className="px-2.5 py-1 rounded-lg bg-[#172B4D] text-white">
+                  Lớp {visibleClasses.find((c) => c.id === bghClassId)?.code}
+                </span>
+              </>
+            )}
           </div>
 
-          {/* Charts Row 1: Daily Trend (7 cols) + Level Distribution Donut (5 cols) */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-            {/* Xu hướng sự việc theo ngày */}
-            <div className="eb-card p-5 lg:col-span-7 flex flex-col">
-              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-                <h2 className="text-[15px] font-extrabold text-[#172B4D] font-display">
-                  Xu hướng sự việc theo ngày
-                </h2>
-                <div className="flex items-center gap-4 text-xs font-medium text-slate-600">
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-sm bg-[#2563EB]" />
-                    Sự việc tháng này
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-sm bg-[#93C5FD]" />
-                    Hành vi tích cực
-                  </span>
-                </div>
-              </div>
+          <span className="text-xs text-slate-500">
+            Bấm vào từng cấp / khối / lớp để xem chi tiết điểm văn minh và thống kê tương ứng
+          </span>
+        </div>
 
-              <div className="h-[205px] w-full">
+        {/* Drill-down Cards OR Class Student Table when at Class level */}
+        {drillDownCards.length > 0 ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            {drillDownCards.map((card) => (
+              <button
+                key={card.key}
+                type="button"
+                onClick={card.onClick}
+                className="text-left p-4 rounded-2xl border border-slate-200/90 bg-slate-50/50 hover:bg-[#F5F9FF] hover:border-[#3B82F6]/60 transition-all cursor-pointer group"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-sm text-[#172B4D] group-hover:text-[#2563EB]">
+                    {card.title}
+                  </span>
+                  <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-[#2563EB] group-hover:translate-x-0.5 transition-all" />
+                </div>
+                <p className="text-xs text-slate-500 mt-1">{card.subtitle}</p>
+                <div className="mt-3 pt-2.5 border-t border-slate-200/70 flex items-baseline justify-between">
+                  <div>
+                    <span className="text-[11px] text-slate-500 block">Điểm TB</span>
+                    <span className="text-lg font-extrabold text-[#172B4D] tabular-nums">
+                      {card.avgScore}
+                    </span>
+                  </div>
+                  <div className="text-right">
+                    <span className="text-[11px] text-slate-500 block">Lượt vi phạm</span>
+                    <span className="text-sm font-bold text-[#EF4444] tabular-nums">
+                      {card.violations} lượt
+                    </span>
+                  </div>
+                </div>
+              </button>
+            ))}
+          </div>
+        ) : (
+          <div className="overflow-x-auto border border-slate-100 rounded-xl">
+            <table className="w-full text-left text-sm">
+              <thead>
+                <tr className="bg-slate-50/80 border-b border-slate-100 text-[11px] font-bold text-slate-500">
+                  <th className="py-2.5 px-4">Học sinh</th>
+                  <th className="py-2.5 px-4">Điểm văn minh</th>
+                  <th className="py-2.5 px-4 text-center">Lượt vi phạm</th>
+                  <th className="py-2.5 px-4">Đánh giá</th>
+                  <th className="py-2.5 px-4 text-right">Hồ sơ</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {bghScopedStudents.map((stu) => {
+                  const m = studentMetricsMap[stu.id];
+                  const sc = m?.currentScore ?? 100;
+                  const tier = getScoreTier(sc, settings);
+                  return (
+                    <tr
+                      key={stu.id}
+                      onClick={() => navigate('student-profile', { studentId: stu.id })}
+                      className="hover:bg-[#F5F9FF] cursor-pointer"
+                    >
+                      <td className="py-2.5 px-4 font-bold text-[#172B4D]">
+                        {stu.fullName}{' '}
+                        <span className="text-xs font-mono font-normal text-slate-400">
+                          ({stu.studentCode})
+                        </span>
+                      </td>
+                      <td className="py-2.5 px-4 font-extrabold tabular-nums text-[#172B4D]">
+                        {sc}/100đ
+                      </td>
+                      <td className="py-2.5 px-4 text-center tabular-nums">
+                        {m?.violationCountMonth ?? 0}
+                      </td>
+                      <td className="py-2.5 px-4 text-xs font-semibold text-slate-600">
+                        {tier.label}
+                      </td>
+                      <td className="py-2.5 px-4 text-right text-xs font-bold text-[#2563EB]">
+                        Xem chi tiết →
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {/* 6 Executive KPI Cards (Zero positive/reward metrics) */}
+      <section className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3.5">
+        <div className="eb-card p-4">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-slate-500">Điểm văn minh TB</span>
+            <span className="w-8 h-8 rounded-xl bg-emerald-50 text-[#16A34A] flex items-center justify-center">
+              <GraduationCap className="w-4 h-4" />
+            </span>
+          </div>
+          <p className="text-2xl font-extrabold text-[#172B4D] tabular-nums mt-2">{bghAvgScore}</p>
+          <p className="text-[11px] text-slate-500 mt-0.5">Thang điểm 100/tháng</p>
+        </div>
+
+        <div className="eb-card p-4">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-slate-500">Tổng học sinh</span>
+            <span className="w-8 h-8 rounded-xl bg-[#EAF2FF] text-[#2563EB] flex items-center justify-center">
+              <Users className="w-4 h-4" />
+            </span>
+          </div>
+          <p className="text-2xl font-extrabold text-[#172B4D] tabular-nums mt-2">
+            {bghScopedStudents.length}
+          </p>
+          <p className="text-[11px] text-slate-500 mt-0.5">
+            {bghClassId !== 'ALL' ? '1 lớp đang chọn' : `${availableClassesForFilter.length} lớp`}
+          </p>
+        </div>
+
+        <div className="eb-card p-4">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-slate-500">Tổng lượt vi phạm</span>
+            <span className="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
+              <ClipboardList className="w-4 h-4" />
+            </span>
+          </div>
+          <p className="text-2xl font-extrabold text-[#172B4D] tabular-nums mt-2">
+            {bghScopedViolations.length}
+          </p>
+          <p className="text-[11px] text-slate-500 mt-0.5">
+            -{bghScopedViolations.reduce((s, v) => s + v.pointsDeducted, 0)}đ tổng trừ
+          </p>
+        </div>
+
+        <div className="eb-card p-4">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-slate-500">Lượt tái phạm</span>
+            <span className="w-8 h-8 rounded-xl bg-amber-50 text-[#D97706] flex items-center justify-center">
+              <RefreshCw className="w-4 h-4" />
+            </span>
+          </div>
+          <p className="text-2xl font-extrabold text-[#172B4D] tabular-nums mt-2">
+            {repeatViolationsCount}
+          </p>
+          <p className="text-[11px] text-slate-500 mt-0.5">Cùng mã lỗi ≥ 2 lần/tháng</p>
+        </div>
+
+        <div className="eb-card p-4">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-slate-500">Vi phạm Cấp 3–4</span>
+            <span className="w-8 h-8 rounded-xl bg-red-50 text-[#EF4444] flex items-center justify-center">
+              <ShieldAlert className="w-4 h-4" />
+            </span>
+          </div>
+          <p className="text-2xl font-extrabold text-[#EF4444] tabular-nums mt-2">
+            {severeViolationsCount}
+          </p>
+          <p className="text-[11px] text-slate-500 mt-0.5">Mức trừ -7đ và -10đ</p>
+        </div>
+
+        <div className="eb-card p-4">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-slate-500">Cảnh báo đang mở</span>
+            <span className="w-8 h-8 rounded-xl bg-orange-50 text-orange-600 flex items-center justify-center">
+              <AlertTriangle className="w-4 h-4" />
+            </span>
+          </div>
+          <p className="text-2xl font-extrabold text-[#172B4D] tabular-nums mt-2">
+            {bghScopedAlerts.length}
+          </p>
+          <p className="text-[11px] text-slate-500 mt-0.5">Cần GVCN theo dõi</p>
+        </div>
+      </section>
+
+      {/* Main Analytics Grid (At EVERY drill-down level): Trend + Level Ratio + Top 5 Codes */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
+        {/* Left 8 cols */}
+        <div className="xl:col-span-8 space-y-5">
+          {/* Row 1: Trend over time + Level 1-4 Ratio Donut */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            <div className="eb-card p-5 lg:col-span-7">
+              <div className="flex items-center justify-between mb-4">
+                <div>
+                  <h2 className="text-sm font-bold text-[#172B4D]">Biến động lỗi vi phạm theo thời gian</h2>
+                  <p className="text-xs text-slate-500">Số lượt ghi nhận 12 ngày gần nhất · {activeScopeTitle}</p>
+                </div>
+                <BarChart3 className="w-4 h-4 text-[#2563EB]" />
+              </div>
+              <div className="h-[220px]">
                 <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart data={dailyTrendData} margin={{ top: 10, right: 10, left: -22, bottom: 0 }}>
+                  <AreaChart data={bghTrend12Days} margin={{ top: 8, right: 8, left: -24, bottom: 0 }}>
                     <defs>
-                      <linearGradient id="refBlueGrad" x1="0" y1="0" x2="0" y2="1">
+                      <linearGradient id="bghTrendFill" x1="0" y1="0" x2="0" y2="1">
                         <stop offset="0%" stopColor="#3B82F6" stopOpacity={0.32} />
                         <stop offset="100%" stopColor="#3B82F6" stopOpacity={0.02} />
                       </linearGradient>
-                      <linearGradient id="refSkyGrad" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor="#93C5FD" stopOpacity={0.22} />
-                        <stop offset="100%" stopColor="#93C5FD" stopOpacity={0.01} />
-                      </linearGradient>
                     </defs>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#EEF2F6" vertical={false} />
-                    <XAxis
-                      dataKey="label"
-                      tick={{ fontSize: 11, fill: '#64748B' }}
-                      axisLine={false}
-                      tickLine={false}
-                    />
-                    <YAxis
-                      allowDecimals={false}
-                      tick={{ fontSize: 11, fill: '#64748B' }}
-                      axisLine={false}
-                      tickLine={false}
-                    />
-                    <Tooltip content={<ChartTooltipCard />} />
-                    <Area
-                      type="monotone"
-                      dataKey="thangTruoc"
-                      name="Hành vi tích cực"
-                      stroke="#93C5FD"
-                      fill="url(#refSkyGrad)"
-                      strokeWidth={2}
-                      dot={false}
+                    <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+                    <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#64748B' }} axisLine={false} tickLine={false} />
+                    <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#64748B' }} axisLine={false} tickLine={false} />
+                    <Tooltip
+                      contentStyle={{
+                        borderRadius: '12px',
+                        border: '1px solid #E2E8F0',
+                        fontSize: '12px',
+                      }}
+                      formatter={(val: unknown) => [`${val} lượt`, 'Vi phạm']}
                     />
                     <Area
                       type="monotone"
-                      dataKey="thangNay"
-                      name="Sự việc tháng này"
+                      dataKey="count"
                       stroke="#2563EB"
-                      fill="url(#refBlueGrad)"
                       strokeWidth={2.5}
-                      dot={{ r: 3.5, fill: '#2563EB', stroke: '#FFFFFF', strokeWidth: 1.5 }}
-                      activeDot={{ r: 5, fill: '#2563EB', stroke: '#FFFFFF', strokeWidth: 2 }}
+                      fill="url(#bghTrendFill)"
+                      dot={{ r: 3.5, fill: '#2563EB', strokeWidth: 2, stroke: '#fff' }}
                     />
                   </AreaChart>
                 </ResponsiveContainer>
               </div>
             </div>
 
-            {/* Sự việc theo cấp độ */}
-            <div className="eb-card p-5 lg:col-span-5 flex flex-col justify-between">
-              <h2 className="text-[15px] font-extrabold text-[#172B4D] font-display mb-2">
-                Sự việc theo cấp độ
-              </h2>
-
-              <div className="grid grid-cols-1 sm:grid-cols-12 items-center gap-3 flex-1">
-                <div className="relative h-[185px] sm:col-span-5">
+            <div className="eb-card p-5 lg:col-span-5">
+              <div className="flex items-center justify-between mb-3">
+                <div>
+                  <h2 className="text-sm font-bold text-[#172B4D]">Tỷ lệ lỗi Cấp 1 – 4 (%)</h2>
+                  <p className="text-xs text-slate-500">Phân bố theo mức trừ điểm</p>
+                </div>
+                <Layers className="w-4 h-4 text-[#2563EB]" />
+              </div>
+              <div className="flex items-center gap-3">
+                <div className="w-[140px] h-[165px] relative shrink-0">
                   <ResponsiveContainer width="100%" height="100%">
                     <PieChart>
                       <Pie
                         data={
-                          totalLevelIncidents > 0
-                            ? levelData
-                            : [{ name: 'Chưa có sự việc', value: 1 }]
+                          bghScopedViolations.length > 0
+                            ? bghLevelStats
+                            : [{ name: 'Chưa có', value: 1, color: '#E2E8F0' }]
                         }
                         dataKey="value"
-                        nameKey="name"
-                        innerRadius={48}
-                        outerRadius={72}
-                        paddingAngle={totalLevelIncidents > 0 ? 2 : 0}
-                        strokeWidth={0}
+                        innerRadius={44}
+                        outerRadius={64}
+                        paddingAngle={2}
                       >
-                        {totalLevelIncidents > 0 ? (
-                          levelData.map((_, idx) => (
-                            <Cell key={idx} fill={DONUT_COLORS[idx]} />
-                          ))
-                        ) : (
-                          <Cell fill="#E2E8F0" />
-                        )}
+                        {(bghScopedViolations.length > 0
+                          ? bghLevelStats
+                          : [{ color: '#E2E8F0' }]
+                        ).map((entry, i) => (
+                          <Cell key={i} fill={entry.color} stroke="none" />
+                        ))}
                       </Pie>
-                      {totalLevelIncidents > 0 && <Tooltip content={<ChartTooltipCard unit=" sự việc" />} />}
                     </PieChart>
                   </ResponsiveContainer>
                   <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-                    <span className="text-2xl font-extrabold text-[#172B4D] tabular-nums leading-none font-display">
-                      {totalLevelIncidents}
+                    <span className="text-xl font-extrabold text-[#172B4D] tabular-nums">
+                      {bghScopedViolations.length}
                     </span>
-                    <span className="text-[11px] font-semibold text-slate-500 mt-1">Sự việc</span>
+                    <span className="text-[10px] font-semibold text-slate-400">Lượt lỗi</span>
                   </div>
                 </div>
 
-                <div className="sm:col-span-7 space-y-2.5">
-                  {levelData.map((d, idx) => {
-                    const pct =
-                      totalLevelIncidents > 0
-                        ? Math.round((d.value / totalLevelIncidents) * 100)
-                        : 0;
-                    return (
-                      <div
-                        key={d.name}
-                        className="flex items-center justify-between gap-2 text-xs"
-                      >
-                        <span className="flex items-center gap-2 text-[#172B4D] font-medium truncate">
-                          <span
-                            className="w-3 h-3 rounded-sm shrink-0"
-                            style={{ backgroundColor: DONUT_COLORS[idx] }}
-                          />
-                          <span className="truncate">{d.name}</span>
-                        </span>
-                        <span className="font-extrabold text-[#172B4D] tabular-nums shrink-0">
-                          {pct}%
-                        </span>
+                <div className="flex-1 space-y-2.5 text-xs">
+                  {bghLevelStats.map((item) => (
+                    <div key={item.level} className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className="w-2.5 h-2.5 rounded-full shrink-0"
+                          style={{ backgroundColor: item.color }}
+                        />
+                        <span className="text-slate-600 font-medium truncate">{item.name}</span>
                       </div>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Charts Row 2: Behavior Group Progress Bars (6 cols) + Green Score Trend (6 cols) */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-            {/* Sự việc theo nhóm hành vi */}
-            <div className="eb-card p-5 lg:col-span-6">
-              <div className="flex items-center justify-between gap-2 mb-4">
-                <h2 className="text-[15px] font-extrabold text-[#172B4D] font-display">
-                  Sự việc theo nhóm hành vi
-                </h2>
-                <button
-                  type="button"
-                  onClick={() => navigate('violation-codes')}
-                  className="text-xs font-semibold text-[#2563EB] hover:underline cursor-pointer"
-                >
-                  Danh mục mã
-                </button>
-              </div>
-
-              {groupData.length === 0 ? (
-                <EmptyState
-                  title="Chưa có dữ liệu nhóm hành vi"
-                  description="Số liệu theo nhóm hành vi sẽ hiển thị tại đây khi có bản ghi."
-                />
-              ) : (
-                <div className="space-y-3.5">
-                  {groupData.map((g, idx) => (
-                    <div key={g.name} className="grid grid-cols-12 items-center gap-3">
-                      <div className="col-span-5 flex items-center gap-2.5 min-w-0">
-                        <span className="shrink-0 opacity-85">
-                          {groupIcons[idx % groupIcons.length]}
-                        </span>
-                        <span className="text-xs font-semibold text-[#172B4D] truncate">
-                          {g.name}
-                        </span>
-                      </div>
-                      <div className="col-span-7 flex items-center gap-2.5">
-                        <div className="flex-1 h-3 rounded-full bg-slate-100/90 overflow-hidden">
-                          <div
-                            className="h-full rounded-full bg-gradient-to-r from-[#2563EB] to-[#60A5FA] transition-all duration-300"
-                            style={{ width: `${g.pct}%` }}
-                          />
-                        </div>
-                        <span className="w-7 text-right text-xs font-extrabold text-[#172B4D] tabular-nums shrink-0">
-                          {g.value}
-                        </span>
-                      </div>
+                      <span className="font-bold text-[#172B4D] tabular-nums shrink-0">
+                        {item.pct}% ({item.value})
+                      </span>
                     </div>
                   ))}
                 </div>
-              )}
-            </div>
-
-            {/* Xu hướng điểm hành vi (trung bình toàn khối) */}
-            <div className="eb-card p-5 lg:col-span-6 flex flex-col">
-              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-                <h2 className="text-[15px] font-extrabold text-[#172B4D] font-display">
-                  Xu hướng điểm hành vi{' '}
-                  <span className="text-xs font-medium text-slate-500">(trung bình toàn khối)</span>
-                </h2>
-                <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-[#DCFCE7] text-[#15803D] text-xs font-bold tabular-nums">
-                  TB hiện tại: {String(avgCurrentScore).replace('.', ',')} điểm
-                </span>
-              </div>
-
-              <div className="h-[188px] w-full mt-auto">
-                <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart
-                    data={scoreTrendData}
-                    margin={{ top: 10, right: 12, left: -20, bottom: 0 }}
-                  >
-                    <defs>
-                      <linearGradient id="refGreenGrad" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor="#22C55E" stopOpacity={0.34} />
-                        <stop offset="100%" stopColor="#22C55E" stopOpacity={0.02} />
-                      </linearGradient>
-                    </defs>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#EEF2F6" vertical={false} />
-                    <XAxis
-                      dataKey="month"
-                      tick={{ fontSize: 11, fill: '#475569' }}
-                      axisLine={false}
-                      tickLine={false}
-                    />
-                    <YAxis
-                      domain={[60, 100]}
-                      ticks={[60, 70, 80, 90, 100]}
-                      tick={{ fontSize: 11, fill: '#64748B' }}
-                      axisLine={false}
-                      tickLine={false}
-                    />
-                    <Tooltip content={<ChartTooltipCard unit=" điểm" />} />
-                    <Area
-                      type="monotone"
-                      dataKey="diemTB"
-                      name="Điểm TB"
-                      stroke="#16A34A"
-                      fill="url(#refGreenGrad)"
-                      strokeWidth={2.5}
-                      dot={{ r: 3.5, fill: '#16A34A', stroke: '#FFFFFF', strokeWidth: 1.5 }}
-                      activeDot={{ r: 5, fill: '#16A34A', stroke: '#FFFFFF', strokeWidth: 2 }}
-                    />
-                  </AreaChart>
-                </ResponsiveContainer>
               </div>
             </div>
           </div>
+
+          {/* Row 2: Top 5 Most Common Violation Codes */}
+          <div className="eb-card p-5">
+            <div className="flex items-center justify-between mb-4">
+              <div>
+                <h2 className="text-sm font-bold text-[#172B4D]">Top 5 mã lỗi phổ biến nhất</h2>
+                <p className="text-xs text-slate-500">
+                  Thống kê tự động theo phạm vi đang chọn ({activeScopeTitle})
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => navigate('reports')}
+                className="text-xs font-bold text-[#2563EB] hover:underline cursor-pointer"
+              >
+                Báo cáo chi tiết →
+              </button>
+            </div>
+
+            {bghTop5Codes.length === 0 ? (
+              <p className="text-sm text-slate-400 py-6 text-center">
+                Chưa ghi nhận lỗi vi phạm nào trong phạm vi lọc hiện tại.
+              </p>
+            ) : (
+              <div className="space-y-3.5">
+                {bghTop5Codes.map((item, idx) => {
+                  const pct = Math.max(8, Math.round((item.count / maxTopCodeCount) * 100));
+                  return (
+                    <div key={item.code} className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="w-5 h-5 rounded-md bg-slate-100 text-[#172B4D] font-bold flex items-center justify-center shrink-0">
+                            {idx + 1}
+                          </span>
+                          <span className="font-mono font-bold text-[#2563EB] shrink-0">
+                            {item.code}
+                          </span>
+                          <span className="font-semibold text-[#172B4D] truncate">
+                            {item.nameVi}
+                          </span>
+                          <span className="text-[10px] font-bold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded shrink-0">
+                            Cấp {item.level} (-{LEVEL_DEDUCTION_POINTS[item.level]}đ)
+                          </span>
+                        </div>
+                        <span className="font-extrabold text-[#172B4D] tabular-nums shrink-0">
+                          {item.count} lượt (-{item.totalPoints}đ)
+                        </span>
+                      </div>
+                      <div className="h-2.5 w-full bg-slate-100 rounded-full overflow-hidden">
+                        <div
+                          className={`h-full rounded-full bg-gradient-to-r ${TOP_BAR_GRADIENTS[idx % TOP_BAR_GRADIENTS.length]}`}
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Row 3: Latest Violations Table */}
+          <div className="eb-card overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+              <h2 className="text-sm font-bold text-[#172B4D]">Sự việc vi phạm mới nhất</h2>
+              <button
+                type="button"
+                onClick={() => navigate('violations')}
+                className="text-xs font-bold text-[#2563EB] hover:underline cursor-pointer"
+              >
+                Xem tất cả →
+              </button>
+            </div>
+            {recentViolations.length === 0 ? (
+              <EmptyState
+                title="Không có sự việc nào"
+                description="Phạm vi đang lọc chưa ghi nhận vi phạm."
+              />
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs sm:text-sm">
+                  <thead>
+                    <tr className="bg-slate-50/70 border-b border-slate-100 text-[11px] font-bold text-slate-500">
+                      <th className="py-2.5 px-4">Thời gian</th>
+                      <th className="py-2.5 px-4">Học sinh</th>
+                      <th className="py-2.5 px-4">Mã lỗi</th>
+                      <th className="py-2.5 px-4">Cấp độ</th>
+                      <th className="py-2.5 px-4">Trạng thái</th>
+                      <th className="py-2.5 px-4 text-right">Điểm trừ</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {recentViolations.map((v: ViolationRecord) => (
+                      <tr
+                        key={v.id}
+                        onClick={() => setSelectedViolationId(v.id)}
+                        className="hover:bg-[#F5F9FF] cursor-pointer"
+                      >
+                        <td className="py-3 px-4 text-xs text-slate-500 tabular-nums whitespace-nowrap">
+                          {new Date(v.occurredAt).toLocaleString('vi-VN', {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                            day: '2-digit',
+                            month: '2-digit',
+                          })}
+                        </td>
+                        <td className="py-3 px-4 whitespace-nowrap">
+                          <span className="font-bold text-[#172B4D]">{v.studentName}</span>
+                          <span className="ml-1.5 text-xs text-slate-400">{v.className}</span>
+                        </td>
+                        <td className="py-3 px-4">
+                          <span className="font-mono font-bold text-[#2563EB] mr-1">
+                            {v.violationCode}
+                          </span>
+                          <span className="text-slate-600">{v.violationNameVi}</span>
+                        </td>
+                        <td className="py-3 px-4">
+                          <LevelLabel level={v.level} />
+                        </td>
+                        <td className="py-3 px-4">
+                          <ViolationStatusText status={v.status} />
+                        </td>
+                        <td className="py-3 px-4 text-right font-extrabold text-[#EF4444] tabular-nums">
+                          -{v.pointsDeducted}đ
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
         </div>
 
-        {/* RIGHT 3 COLUMNS: Cảnh báo nổi bật + Học sinh có tiến bộ */}
-        <div className="xl:col-span-3 space-y-4">
-          {/* Cảnh báo nổi bật */}
-          <div className="rounded-2xl bg-gradient-to-b from-[#FFF1F2] via-[#FFF8F8] to-white border border-red-100/90 shadow-[0_2px_12px_rgba(239,68,68,0.06)] p-4">
-            <div className="flex items-center justify-between gap-2 mb-3">
+        {/* Right 4 cols: Prominent Alerts + Students Needing Attention */}
+        <div className="xl:col-span-4 space-y-5">
+          {/* Prominent Alerts */}
+          <div className="eb-card p-5 space-y-3.5">
+            <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4 text-[#EF4444] shrink-0" />
-                <h2 className="text-[14.5px] font-extrabold text-[#DC2626] font-display">
-                  Cảnh báo nổi bật
-                </h2>
+                <span className="w-7 h-7 rounded-lg bg-red-50 text-[#EF4444] flex items-center justify-center">
+                  <AlertTriangle className="w-4 h-4" />
+                </span>
+                <h2 className="text-sm font-bold text-[#172B4D]">Cảnh báo nổi bật</h2>
               </div>
               <button
                 type="button"
                 onClick={() => navigate('alerts')}
-                className="inline-flex items-center gap-0.5 text-xs font-bold text-[#2563EB] hover:underline cursor-pointer whitespace-nowrap"
+                className="text-xs font-bold text-[#2563EB] hover:underline cursor-pointer"
               >
-                Xem tất cả
-                <ArrowRight className="w-3 h-3" />
+                Xem tất cả →
               </button>
             </div>
 
-            {scopedAlerts.length === 0 ? (
-              <div className="bg-white rounded-xl p-4 text-center text-xs text-slate-500 border border-red-100/60">
-                Không có cảnh báo mở trong phạm vi hiện tại.
-              </div>
+            {bghScopedAlerts.length === 0 ? (
+              <p className="text-xs text-slate-400 py-4 text-center">
+                Không có cảnh báo đang mở trong phạm vi này.
+              </p>
             ) : (
               <div className="space-y-2.5">
-                {scopedAlerts.slice(0, 3).map((al) => (
+                {bghScopedAlerts.map((a) => (
                   <button
-                    key={al.id}
+                    key={a.id}
                     type="button"
-                    onClick={() => navigate('student-profile', { studentId: al.studentId })}
-                    className="w-full text-left bg-white hover:bg-red-50/40 border border-slate-100 hover:border-red-200/80 rounded-xl p-3 shadow-[0_1px_4px_rgba(15,38,78,0.04)] transition-all flex items-center justify-between gap-2.5 cursor-pointer group"
+                    onClick={() => navigate('student-profile', { studentId: a.studentId })}
+                    className="w-full text-left p-3 rounded-xl border border-red-100 bg-red-50/40 hover:bg-red-50/80 transition-colors cursor-pointer flex items-start gap-3"
                   >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <Avatar name={al.studentName} size="md" />
-                      <div className="min-w-0">
-                        <p className="text-xs font-extrabold text-[#172B4D] truncate">
-                          {al.studentName}{' '}
-                          <span className="font-semibold text-slate-500">– {al.className}</span>
+                    <Avatar name={a.studentName} size="sm" />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-1">
+                        <p className="text-xs font-bold text-[#172B4D] truncate">
+                          {a.studentName} – {a.className}
                         </p>
-                        <p
-                          className={`text-[11.5px] mt-0.5 line-clamp-1 ${
-                            al.severity === 'CRITICAL' || al.severity === 'HIGH'
-                              ? 'font-bold text-[#EF4444]'
-                              : 'font-medium text-slate-600'
-                          }`}
-                        >
-                          {al.reason}
-                        </p>
+                        <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                       </div>
+                      <p className="text-[11px] font-semibold text-red-700 mt-0.5">{a.type}</p>
+                      <p className="text-[11px] text-slate-600 line-clamp-2 mt-0.5">{a.reason}</p>
                     </div>
-                    <ChevronRight className="w-4 h-4 text-slate-300 group-hover:text-[#EF4444] shrink-0 transition-colors" />
                   </button>
                 ))}
               </div>
             )}
           </div>
 
-          {/* Học sinh có tiến bộ */}
-          <div className="rounded-2xl bg-gradient-to-b from-[#ECFDF5] via-[#F7FEF9] to-white border border-emerald-100/90 shadow-[0_2px_12px_rgba(22,163,74,0.06)] p-4">
-            <div className="flex items-center justify-between gap-2 mb-3">
+          {/* Students Needing Attention */}
+          <div className="eb-card p-5 space-y-3.5">
+            <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Award className="w-4 h-4 text-[#16A34A] shrink-0" />
-                <h2 className="text-[14.5px] font-extrabold text-[#15803D] font-display">
-                  Học sinh có tiến bộ
-                </h2>
+                <span className="w-7 h-7 rounded-lg bg-[#EAF2FF] text-[#2563EB] flex items-center justify-center">
+                  <Building2 className="w-4 h-4" />
+                </span>
+                <h2 className="text-sm font-bold text-[#172B4D]">Học sinh điểm văn minh thấp</h2>
               </div>
               <button
                 type="button"
-                onClick={() => navigate('positive')}
-                className="inline-flex items-center gap-0.5 text-xs font-bold text-[#2563EB] hover:underline cursor-pointer whitespace-nowrap"
+                onClick={() => navigate('scores')}
+                className="text-xs font-bold text-[#2563EB] hover:underline cursor-pointer"
               >
-                Xem tất cả
-                <ArrowRight className="w-3 h-3" />
+                Bảng điểm →
               </button>
             </div>
 
-            {improvingStudents.length === 0 ? (
-              <div className="bg-white rounded-xl p-4 text-center text-xs text-slate-500 border border-emerald-100/60">
-                Chưa có dữ liệu tiến bộ tháng này.
-              </div>
+            {bghAttentionStudents.length === 0 ? (
+              <p className="text-xs text-slate-400 py-4 text-center">
+                Toàn bộ học sinh đang duy trì điểm văn minh ổn định.
+              </p>
             ) : (
               <div className="space-y-2.5">
-                {improvingStudents.map((item) => {
-                  const highlightText =
-                    item.delta > 0
-                      ? `+${item.delta} điểm so với tháng trước`
-                      : item.posCount > 0
-                        ? `${item.posCount} hành vi tích cực được khen ngợi`
-                        : item.hasDoneCommitment
-                          ? 'Hoàn thành cam kết, chuyển biến tích cực'
-                          : 'Duy trì nề nếp tốt, không tái phạm';
+                {bghAttentionStudents.map((m) => {
+                  const tier = getScoreTier(m.currentScore, settings);
                   return (
                     <button
-                      key={item.student.id}
+                      key={m.student.id}
                       type="button"
-                      onClick={() => navigate('student-profile', { studentId: item.student.id })}
-                      className="w-full text-left bg-white hover:bg-emerald-50/40 border border-slate-100 hover:border-emerald-200/80 rounded-xl p-3 shadow-[0_1px_4px_rgba(15,38,78,0.04)] transition-all flex items-center justify-between gap-2.5 cursor-pointer group"
+                      onClick={() => navigate('student-profile', { studentId: m.student.id })}
+                      className="w-full text-left p-3 rounded-xl border border-slate-100 hover:border-blue-200 hover:bg-[#F5F9FF] transition-colors cursor-pointer flex items-center gap-3"
                     >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <Avatar name={item.student.fullName} size="md" />
-                        <div className="min-w-0">
-                          <p className="text-xs font-extrabold text-[#172B4D] truncate">
-                            {item.student.fullName}{' '}
-                            <span className="font-semibold text-slate-500">
-                              – {item.student.className}
-                            </span>
-                          </p>
-                          <p className="text-[11.5px] mt-0.5 line-clamp-1 font-semibold text-[#16A34A]">
-                            {highlightText}
-                          </p>
-                        </div>
+                      <Avatar name={m.student.fullName} size="sm" />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-bold text-[#172B4D] truncate">
+                          {m.student.fullName}
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          {m.student.className} · {m.violationCountMonth} lượt vi phạm
+                        </p>
                       </div>
-                      <ChevronRight className="w-4 h-4 text-slate-300 group-hover:text-[#16A34A] shrink-0 transition-colors" />
+                      <div className="text-right shrink-0">
+                        <span className="text-sm font-extrabold text-[#EF4444] tabular-nums block">
+                          {m.currentScore}đ
+                        </span>
+                        <span className="text-[10px] font-semibold text-amber-700">{tier.label}</span>
+                      </div>
                     </button>
                   );
                 })}
               </div>
             )}
           </div>
-        </div>
-      </div>
 
-      {/* 3. Bottom Full-Width Row: Latest Incidents Table (8 cols) + Students Needing Support (4 cols) */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
-        {/* Sự việc mới nhất */}
-        <div className="eb-card xl:col-span-8 overflow-hidden">
-          <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <ShieldCheck className="w-4 h-4 text-[#2563EB]" />
-              <h2 className="text-[15px] font-extrabold text-[#172B4D] font-display">
-                Sự việc mới nhất
-              </h2>
+          {/* Quick Actions Panel */}
+          <div className="eb-card p-5 space-y-2.5">
+            <h2 className="text-sm font-bold text-[#172B4D] flex items-center gap-2">
+              <BookOpen className="w-4 h-4 text-[#2563EB]" />
+              Thao tác nhanh
+            </h2>
+            <div className="grid grid-cols-1 gap-2">
+              <Button variant="brand" className="w-full justify-between" onClick={() => setQuickEntryOpen(true)}>
+                <span>Ghi nhận lỗi vi phạm nhanh</span>
+                <PenLine className="w-4 h-4" />
+              </Button>
+              <Button variant="secondary" className="w-full justify-between" onClick={() => navigate('reports')}>
+                <span>Xuất báo cáo Excel toàn trường</span>
+                <FileSpreadsheet className="w-4 h-4 text-[#16A34A]" />
+              </Button>
             </div>
-            <button
-              type="button"
-              onClick={() => navigate('violations')}
-              className="inline-flex items-center gap-1 text-xs font-bold text-[#2563EB] hover:underline cursor-pointer"
-            >
-              Xem tất cả
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
           </div>
-
-          {scopedViolations.length === 0 ? (
-            <EmptyState
-              title="Chưa có sự việc nào"
-              description="Các sự việc hành vi mới ghi nhận sẽ xuất hiện ngay tại bảng này."
-            />
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="border-b border-slate-100 text-[11.5px] font-semibold text-slate-500 bg-[#F8FAFD]">
-                    <th className="py-2.5 px-4">Thời gian</th>
-                    <th className="py-2.5 px-3">Học sinh</th>
-                    <th className="py-2.5 px-3">Lớp</th>
-                    <th className="py-2.5 px-3">Mã lỗi</th>
-                    <th className="py-2.5 px-3">Nội dung</th>
-                    <th className="py-2.5 px-3">Cấp độ</th>
-                    <th className="py-2.5 px-4">Trạng thái</th>
-                    <th className="py-2.5 px-3 w-10" aria-label="Thao tác" />
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 text-xs sm:text-[13px]">
-                  {scopedViolations.slice(0, 5).map((v) => {
-                    const st = getStatusPill(v.status);
-                    return (
-                      <tr
-                        key={v.id}
-                        onClick={() => setSelectedViolationId(v.id)}
-                        className="hover:bg-[#EAF2FF]/40 transition-colors cursor-pointer"
-                      >
-                        <td className="py-3 px-4 whitespace-nowrap tabular-nums">
-                          <div className="font-bold text-[#172B4D]">
-                            {new Date(v.occurredAt).toLocaleTimeString('vi-VN', {
-                              hour: '2-digit',
-                              minute: '2-digit',
-                            })}
-                          </div>
-                          <div className="text-[11px] text-slate-400">
-                            {new Date(v.occurredAt).toLocaleDateString('vi-VN', {
-                              day: '2-digit',
-                              month: '2-digit',
-                            })}
-                          </div>
-                        </td>
-                        <td className="py-3 px-3 whitespace-nowrap">
-                          <div className="flex items-center gap-2.5">
-                            <Avatar name={v.studentName} size="sm" />
-                            <span className="font-bold text-[#172B4D]">{v.studentName}</span>
-                          </div>
-                        </td>
-                        <td className="py-3 px-3 whitespace-nowrap font-medium text-slate-600">
-                          {v.className}
-                        </td>
-                        <td className="py-3 px-3 whitespace-nowrap font-mono text-xs font-bold text-[#172B4D]">
-                          {v.violationCode}
-                        </td>
-                        <td className="py-3 px-3 max-w-[210px]">
-                          <p className="truncate text-slate-700 font-medium">{v.violationNameVi}</p>
-                        </td>
-                        <td className="py-3 px-3 whitespace-nowrap">
-                          <span
-                            className={`inline-flex items-center px-2.5 py-0.5 rounded-md text-[11.5px] font-bold ${getLevelPillCls(v.level)}`}
-                          >
-                            Cấp {v.level}
-                          </span>
-                        </td>
-                        <td className="py-3 px-4 whitespace-nowrap">
-                          <span
-                            className={`inline-flex items-center px-2.5 py-0.5 rounded-md text-[11.5px] font-bold ${st.cls}`}
-                          >
-                            {st.label}
-                          </span>
-                        </td>
-                        <td className="py-3 px-3 text-slate-400">
-                          <MoreHorizontal className="w-4 h-4" />
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-
-        {/* Học sinh cần quan tâm */}
-        <div className="eb-card xl:col-span-4 overflow-hidden">
-          <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Users className="w-4 h-4 text-[#2563EB]" />
-              <h2 className="text-[15px] font-extrabold text-[#172B4D] font-display">
-                Học sinh cần quan tâm
-              </h2>
-            </div>
-            <button
-              type="button"
-              onClick={() => navigate('students')}
-              className="inline-flex items-center gap-1 text-xs font-bold text-[#2563EB] hover:underline cursor-pointer"
-            >
-              Xem tất cả
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
-
-          {studentsNeedingSupport.length === 0 ? (
-            <EmptyState
-              title="Tất cả học sinh đều ổn định"
-              description="Chưa có học sinh nào nằm trong nhóm cần quan tâm đặc biệt tháng này."
-            />
-          ) : (
-            <div className="divide-y divide-slate-100">
-              {studentsNeedingSupport.slice(0, 4).map((m) => {
-                const isSevere = m.currentScore < 70 || m.openAlertsCount > 0;
-                return (
-                  <button
-                    key={m.student.id}
-                    type="button"
-                    onClick={() => navigate('student-profile', { studentId: m.student.id })}
-                    className="w-full text-left px-5 py-3.5 hover:bg-[#EAF2FF]/35 transition-colors flex items-center justify-between gap-3 cursor-pointer"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <Avatar name={m.student.fullName} size="md" />
-                      <div className="min-w-0">
-                        <p className="text-[13.5px] font-extrabold text-[#172B4D] truncate">
-                          {m.student.fullName}
-                        </p>
-                        <p className="text-xs text-slate-500 tabular-nums mt-0.5">
-                          {m.student.className} ·{' '}
-                          <span className="font-bold text-[#172B4D]">{m.currentScore} điểm</span>
-                        </p>
-                      </div>
-                    </div>
-                    <span
-                      className={`inline-flex items-center gap-1 px-3 py-1 rounded-lg text-xs font-bold shrink-0 ${
-                        isSevere
-                          ? 'bg-red-50 text-[#EF4444]'
-                          : 'bg-amber-50 text-amber-700'
-                      }`}
-                    >
-                      <ShieldAlert className="w-3.5 h-3.5" />
-                      {isSevere ? 'Cảnh báo' : 'Theo dõi'}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
         </div>
       </div>
     </div>

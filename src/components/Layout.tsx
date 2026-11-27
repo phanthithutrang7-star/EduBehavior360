@@ -1,21 +1,16 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
-  Award,
   BarChart3,
   Bell,
-  BookOpen,
   Building2,
-  CalendarDays,
   CheckCircle2,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   ClipboardCheck,
   Database,
-  FileCheck2,
   GraduationCap,
-  HeartHandshake,
   HelpCircle,
   Home,
   Layers,
@@ -25,12 +20,6 @@ import {
   Plus,
   Search,
   Settings,
-  ShieldAlert,
-  ShieldCheck,
-  Sliders,
-  Sparkles,
-  Star,
-  UserCheck,
   Users,
   X,
 } from 'lucide-react';
@@ -58,11 +47,14 @@ interface SidebarEntry {
 }
 
 const ROLE_LABELS: Record<UserRole, string> = {
-  ADMIN: 'Ban Giám Hiệu · Admin',
-  GVCN: 'GVCN · Lớp 10A1',
+  ADMIN: 'Quản trị hệ thống (Admin)',
+  BGH: 'Ban Giám Hiệu (BGH)',
+  GVCN: 'Giáo viên Chủ nhiệm',
   GVBM: 'Giáo viên Bộ môn',
   PARENT: 'Phụ huynh học sinh',
 };
+
+const ALL_ROLES: UserRole[] = ['ADMIN', 'BGH', 'GVCN', 'GVBM', 'PARENT'];
 
 export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const {
@@ -76,7 +68,6 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     visibleStudents,
     visibleClasses,
     violationCodes,
-    visibleViolations,
     visibleAlerts,
     visibleNotifications,
     unreadNotificationsCount,
@@ -95,7 +86,6 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
   const searchBoxRef = useRef<HTMLDivElement>(null);
 
   const role = activeUser?.role ?? 'ADMIN';
-  const pendingCount = visibleViolations.filter((v) => v.status === 'PENDING_VERIFICATION').length;
   const openAlertCount = visibleAlerts.filter((a) => a.status !== 'RESOLVED').length;
 
   useEffect(() => {
@@ -139,109 +129,83 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     searchResults.classes.length > 0 ||
     searchResults.codes.length > 0;
 
+  // Minimalist, fast navigation tailored to the 5 roles (ZERO positive behavior items!)
   const sidebarEntries = useMemo<SidebarEntry[]>(() => {
     const all: SidebarEntry[] = [
       {
         key: 'dashboard',
-        label: 'Tổng quan',
+        label: role === 'GVCN' ? 'Lớp chủ nhiệm' : role === 'BGH' ? 'Dashboard BGH' : 'Tổng quan',
         icon: <Home className="w-[18px] h-[18px]" />,
         route: role === 'PARENT' ? 'parent-portal' : 'dashboard',
-        roles: ['ADMIN', 'GVCN', 'GVBM', 'PARENT'],
+        roles: ['ADMIN', 'BGH', 'GVCN', 'GVBM', 'PARENT'],
       },
       {
         key: 'quick-entry',
-        label: 'Ghi nhận hành vi',
+        label: 'Ghi nhận vi phạm',
         icon: <PenSquare className="w-[18px] h-[18px]" />,
         action: 'QUICK_ENTRY',
         roles: ['ADMIN', 'GVCN', 'GVBM'],
       },
       {
         key: 'violations',
-        label: 'Danh sách sự việc',
+        label: 'Lịch sử vi phạm',
         icon: <ClipboardCheck className="w-[18px] h-[18px]" />,
         route: 'violations',
-        roles: ['ADMIN', 'GVCN', 'GVBM'],
+        roles: ['ADMIN', 'BGH', 'GVCN', 'GVBM'],
       },
       {
         key: 'students-group',
-        label: 'Học sinh',
+        label: 'Học sinh & Điểm',
         icon: <Users className="w-[18px] h-[18px]" />,
         route: 'students',
-        roles: ['ADMIN', 'GVCN', 'GVBM'],
+        roles: ['ADMIN', 'BGH', 'GVCN', 'GVBM'],
         children: [
-          { id: 'students', label: 'Danh sách học sinh', roles: ['ADMIN', 'GVCN', 'GVBM'] },
-          { id: 'scores', label: 'Điểm hành vi tháng', roles: ['ADMIN', 'GVCN'] },
-          { id: 'verification', label: 'Chờ xác minh', roles: ['ADMIN', 'GVCN'], badge: pendingCount },
-          { id: 'alerts', label: 'Cảnh báo hỗ trợ', roles: ['ADMIN', 'GVCN'], badge: openAlertCount },
+          { id: 'students', label: 'Danh sách học sinh', roles: ['ADMIN', 'BGH', 'GVCN', 'GVBM'] },
+          { id: 'scores', label: 'Điểm văn minh tháng', roles: ['ADMIN', 'BGH', 'GVCN'] },
+          { id: 'alerts', label: 'Cảnh báo vi phạm', roles: ['ADMIN', 'BGH', 'GVCN'], badge: openAlertCount },
         ],
       },
       {
         key: 'classes',
-        label: 'Lớp học',
+        label: 'Lớp học (THCS/THPT)',
         icon: <Building2 className="w-[18px] h-[18px]" />,
         route: 'classes',
-        roles: ['ADMIN', 'GVCN', 'GVBM'],
-      },
-      {
-        key: 'interventions-group',
-        label: 'Can thiệp & Cam kết',
-        icon: <HeartHandshake className="w-[18px] h-[18px]" />,
-        route: 'interventions',
-        roles: ['ADMIN', 'GVCN', 'PARENT'],
-        children: [
-          { id: 'interventions', label: 'Nhắc nhở & Hỗ trợ', roles: ['ADMIN', 'GVCN', 'PARENT'] },
-          { id: 'commitments', label: 'Cam kết giáo dục', roles: ['ADMIN', 'GVCN', 'PARENT'] },
-        ],
-      },
-      {
-        key: 'positive',
-        label: 'Hành vi tích cực',
-        icon: <Star className="w-[18px] h-[18px]" />,
-        route: 'positive',
-        roles: ['ADMIN', 'GVCN', 'GVBM', 'PARENT'],
+        roles: ['ADMIN', 'BGH', 'GVCN', 'GVBM'],
       },
       {
         key: 'notifications',
         label: 'Thông báo',
         icon: <Bell className="w-[18px] h-[18px]" />,
         route: 'notifications',
-        roles: ['ADMIN', 'GVCN', 'GVBM', 'PARENT'],
+        roles: ['ADMIN', 'BGH', 'GVCN', 'GVBM', 'PARENT'],
         badge: unreadNotificationsCount,
       },
       {
-        key: 'reports-group',
-        label: 'Báo cáo & Phân tích',
+        key: 'reports',
+        label: 'Báo cáo & Xuất Excel',
         icon: <BarChart3 className="w-[18px] h-[18px]" />,
         route: 'reports',
-        roles: ['ADMIN', 'GVCN', 'GVBM'],
-        children: [
-          { id: 'reports', label: 'Báo cáo & Xuất Excel', roles: ['ADMIN', 'GVCN'] },
-          { id: 'ai-assistant', label: 'Trợ lý AI Giáo dục', roles: ['ADMIN', 'GVCN', 'GVBM'] },
-        ],
+        roles: ['ADMIN', 'BGH', 'GVCN'],
       },
       {
-        key: 'catalog',
-        label: 'Danh mục',
+        key: 'violation-codes',
+        label: 'Danh mục mã lỗi',
         icon: <Layers className="w-[18px] h-[18px]" />,
         route: 'violation-codes',
-        roles: ['ADMIN', 'GVCN', 'GVBM'],
-        children: [
-          { id: 'violation-codes', label: 'Ngân hàng mã lỗi', roles: ['ADMIN', 'GVCN', 'GVBM'] },
-          { id: 'parent-portal', label: 'Cổng Phụ huynh', roles: ['ADMIN'] },
-        ],
+        roles: ['ADMIN', 'BGH', 'GVCN', 'GVBM'],
       },
       {
         key: 'admin-group',
         label: 'Quản trị hệ thống',
         icon: <Settings className="w-[18px] h-[18px]" />,
-        route: 'settings',
+        route: 'users',
         roles: ['ADMIN'],
         children: [
-          { id: 'teachers', label: 'Giáo viên', roles: ['ADMIN'] },
-          { id: 'users', label: 'Tài khoản & RBAC', roles: ['ADMIN'] },
+          { id: 'users', label: 'Tài khoản & Cấp lại MK', roles: ['ADMIN'] },
+          { id: 'teachers', label: 'Phân công GVCN / GVBM', roles: ['ADMIN'] },
           { id: 'school-years', label: 'Năm học & Học kỳ', roles: ['ADMIN'] },
-          { id: 'settings', label: 'Cấu hình hệ thống', roles: ['ADMIN'] },
-          { id: 'audit-logs', label: 'Audit Log', roles: ['ADMIN'] },
+          { id: 'settings', label: 'Mẫu thông báo & Quy tắc', roles: ['ADMIN'] },
+          { id: 'audit-logs', label: 'Lịch sử chỉnh sửa (Audit)', roles: ['ADMIN'] },
         ],
       },
     ];
@@ -253,7 +217,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
           ? { ...entry, children: entry.children.filter((c) => c.roles.includes(role)) }
           : entry,
       );
-  }, [role, pendingCount, openAlertCount, unreadNotificationsCount]);
+  }, [role, openAlertCount, unreadNotificationsCount]);
 
   const canQuickEntry = role === 'ADMIN' || role === 'GVCN' || role === 'GVBM';
 
@@ -284,7 +248,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                 EduBehavior 360
               </div>
               <div className="text-[11px] text-blue-200/80 truncate mt-0.5">
-                Quản lý hành vi học sinh
+                Quản lý điểm văn minh
               </div>
             </div>
           )}
@@ -396,7 +360,6 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
           );
         })}
 
-        {/* Admin Firestore Seed Shortcut when signed in & unseeded */}
         {!collapsed && activeUser?.isFirebaseAuth && role === 'ADMIN' && !isFirestoreSynced && (
           <div className="pt-3 px-1">
             <button
@@ -488,7 +451,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                   }
                   if (e.key === 'Escape') setSearchFocused(false);
                 }}
-                placeholder="Tìm học sinh, lớp, sự việc, mã lỗi..."
+                placeholder="Tìm học sinh, lớp, mã lỗi..."
                 className="w-full pl-11 pr-4 py-2.5 text-sm bg-[#F5F8FD] border border-slate-200/85 rounded-full text-[#172B4D] placeholder:text-slate-400 focus:bg-white focus:border-[#3B82F6] focus:outline-none focus:ring-2 focus:ring-[#3B82F6]/15 transition-all"
               />
 
@@ -544,7 +507,9 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                               className="w-full flex items-center justify-between px-2.5 py-2 rounded-xl hover:bg-[#EAF2FF]/65 text-left transition-colors cursor-pointer"
                             >
                               <span className="text-xs font-bold text-[#172B4D]">Lớp {c.code}</span>
-                              <span className="text-[11px] text-slate-500">{c.grade}</span>
+                              <span className="text-[11px] text-slate-500">
+                                {c.educationLevel} · {c.grade}
+                              </span>
                             </button>
                           ))}
                         </div>
@@ -552,7 +517,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                       {searchResults.codes.length > 0 && (
                         <div className="p-2">
                           <p className="px-2.5 py-1 text-[11px] font-semibold text-slate-400">
-                            Mã hành vi
+                            Mã lỗi vi phạm
                           </p>
                           {searchResults.codes.map((vc) => (
                             <button
@@ -564,8 +529,8 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                               }}
                               className="w-full px-2.5 py-2 rounded-xl hover:bg-[#EAF2FF]/65 text-left transition-colors cursor-pointer"
                             >
-                              <div className="text-xs font-mono font-bold text-[#3B82F6]">
-                                {vc.code}
+                              <div className="text-xs font-mono font-bold text-[#2563EB]">
+                                {vc.code} (-{vc.points}đ)
                               </div>
                               <div className="text-xs text-[#172B4D] truncate">{vc.nameVi}</div>
                             </button>
@@ -579,31 +544,37 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             </div>
           </div>
 
-          {/* Right: Role Switcher (Demo/Admin) + Bell + AI Help + Profile */}
-          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+          {/* Right: 5-Role Quick Switcher + Quick Entry + Bell + Profile */}
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
             {(activeUser?.isDemoSession || activeUser?.role === 'ADMIN') && (
-              <div className="hidden 2xl:flex items-center gap-0.5 bg-[#F2F6FC] border border-slate-200/80 p-1 rounded-full text-xs">
-                {(['ADMIN', 'GVCN', 'GVBM', 'PARENT'] as UserRole[]).map((r) => (
+              <div className="hidden xl:flex items-center gap-0.5 bg-[#F2F6FC] border border-slate-200/80 p-1 rounded-full text-xs">
+                {ALL_ROLES.map((r) => (
                   <button
                     key={r}
                     type="button"
                     onClick={() => switchPreviewRole(r)}
-                    className={`px-3 py-1 rounded-full font-semibold transition-all duration-150 cursor-pointer whitespace-nowrap ${
+                    className={`px-2.5 py-1 rounded-full font-semibold transition-all duration-150 cursor-pointer whitespace-nowrap ${
                       role === r
                         ? 'bg-white text-[#172B4D] shadow-xs'
                         : 'text-slate-500 hover:text-[#172B4D]'
                     }`}
                   >
-                    {r === 'ADMIN'
-                      ? 'Admin'
-                      : r === 'GVCN'
-                        ? 'GVCN'
-                        : r === 'GVBM'
-                          ? 'GVBM'
-                          : 'Phụ huynh'}
+                    {r === 'PARENT' ? 'Phụ huynh' : r}
                   </button>
                 ))}
               </div>
+            )}
+
+            {canQuickEntry && (
+              <Button
+                size="sm"
+                variant="brand"
+                className="hidden sm:inline-flex !rounded-full !px-3.5"
+                onClick={() => setQuickEntryOpen(true)}
+              >
+                <Plus className="w-4 h-4" />
+                Ghi nhận lỗi
+              </Button>
             )}
 
             {/* Notifications Button */}
@@ -635,7 +606,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                         setNotifOpen(false);
                         navigate('notifications');
                       }}
-                      className="text-xs font-semibold text-[#3B82F6] hover:underline cursor-pointer"
+                      className="text-xs font-semibold text-[#2563EB] hover:underline cursor-pointer"
                     >
                       Xem tất cả
                     </button>
@@ -675,14 +646,13 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
               )}
             </div>
 
-            {/* AI Education Assistant / Help Shortcut */}
             {role !== 'PARENT' && (
               <button
                 type="button"
                 onClick={() => navigate('ai-assistant')}
-                title="Trợ lý AI Giáo dục & Hướng dẫn"
+                title="Trợ lý AI soạn thông báo & tổng hợp"
                 className="w-10 h-10 rounded-full flex items-center justify-center text-[#172B4D] hover:bg-[#F2F6FC] transition-colors cursor-pointer"
-                aria-label="Trợ lý AI Giáo dục"
+                aria-label="Trợ lý AI"
               >
                 <HelpCircle className="w-5 h-5" />
               </button>
@@ -702,7 +672,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
               >
                 <Avatar name={activeUser?.displayName || 'User'} size="md" />
                 <div className="hidden sm:block text-left">
-                  <div className="text-[13px] font-bold text-[#172B4D] leading-tight max-w-[140px] truncate">
+                  <div className="text-[13px] font-bold text-[#172B4D] leading-tight max-w-[145px] truncate">
                     {activeUser?.displayName}
                   </div>
                   <div className="text-[11px] text-slate-500 leading-tight mt-0.5">
@@ -721,18 +691,17 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                     <p className="text-[11px] text-slate-500 truncate mt-0.5">
                       {activeUser?.email}
                     </p>
-                    <p className="text-[11px] text-[#3B82F6] font-semibold mt-1.5">
-                      {ROLE_LABELS[role]} ·{' '}
-                      {isFirestoreSynced ? 'Firestore Live' : 'Dữ liệu Demo'}
+                    <p className="text-[11px] text-[#2563EB] font-semibold mt-1.5">
+                      {ROLE_LABELS[role]} · {isFirestoreSynced ? 'Firestore Live' : 'Dữ liệu Demo'}
                     </p>
                   </div>
                   {(activeUser?.isDemoSession || activeUser?.role === 'ADMIN') && (
                     <div className="py-2 border-b border-slate-100">
                       <p className="px-3 py-1 text-[11px] font-semibold text-slate-400">
-                        Chuyển vai trò trải nghiệm
+                        Chuyển nhanh 5 vai trò
                       </p>
                       <div className="grid grid-cols-2 gap-1 px-2 mt-1">
-                        {(['ADMIN', 'GVCN', 'GVBM', 'PARENT'] as UserRole[]).map((r) => (
+                        {ALL_ROLES.map((r) => (
                           <button
                             key={r}
                             type="button"
@@ -746,13 +715,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                                 : 'text-slate-600 hover:bg-slate-50'
                             }`}
                           >
-                            {r === 'ADMIN'
-                              ? 'Admin'
-                              : r === 'GVCN'
-                                ? 'GVCN'
-                                : r === 'GVBM'
-                                  ? 'GVBM'
-                                  : 'Phụ huynh'}
+                            {r === 'PARENT' ? 'Phụ huynh' : r}
                           </button>
                         ))}
                       </div>
@@ -775,12 +738,13 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
           </div>
         </header>
 
-        {/* Demo Mode Transparency Strip (compact) */}
+        {/* Demo Mode Strip */}
         {activeUser?.isDemoSession && (
           <div className="bg-[#EAF2FF]/85 border-b border-blue-200/60 px-4 lg:px-7 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs text-[#172B4D]">
             <span>
-              <strong>Chế độ Dữ liệu mẫu (Demo)</strong> · Vai trò:{' '}
-              <strong className="text-[#2563EB]">{ROLE_LABELS[role]}</strong> (bạn có thể đổi vai trò trong menu tài khoản).
+              <strong>Chế độ trải nghiệm (Demo)</strong> · Vai trò:{' '}
+              <strong className="text-[#2563EB]">{ROLE_LABELS[role]}</strong> · Thang điểm văn minh:
+              100đ đầu tháng (Cấp 1: -2đ · Cấp 2: -5đ · Cấp 3: -7đ · Cấp 4: -10đ)
             </span>
             <Button size="sm" variant="secondary" onClick={signOutAll}>
               Đăng nhập Google
@@ -794,7 +758,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
         </main>
       </div>
 
-      {/* Compact Mobile Bottom Navigation Bar */}
+      {/* Mobile Bottom Navigation Bar */}
       <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 h-14 bg-white/95 backdrop-blur-md border-t border-slate-200/90 flex items-center justify-around px-2 no-print shadow-[0_-2px_12px_rgba(14,36,77,0.06)]">
         <button
           type="button"
@@ -806,7 +770,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
           }`}
         >
           <Home className="w-[19px] h-[19px]" />
-          <span>Tổng quan</span>
+          <span>{role === 'GVCN' ? 'Lớp CN' : 'Tổng quan'}</span>
         </button>
 
         {role !== 'PARENT' && (
@@ -818,7 +782,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             }`}
           >
             <Activity className="w-[19px] h-[19px]" />
-            <span>Sự việc</span>
+            <span>Vi phạm</span>
           </button>
         )}
 
@@ -829,24 +793,24 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             className="flex items-center gap-1.5 bg-gradient-to-r from-[#2563EB] to-[#3B82F6] active:scale-95 text-white text-xs font-bold px-4 h-10 rounded-full shadow-[0_3px_12px_rgba(37,99,235,0.38)] transition-transform"
           >
             <Plus className="w-4 h-4" />
-            <span>Ghi nhận</span>
+            <span>Ghi lỗi</span>
           </button>
         )}
 
-        <button
-          type="button"
-          onClick={() => navigate(role === 'PARENT' ? 'interventions' : 'students')}
-          className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold px-2.5 min-h-[44px] ${
-            currentPage === 'students' ||
-            currentPage === 'student-profile' ||
-            currentPage === 'interventions'
-              ? 'text-[#2563EB]'
-              : 'text-slate-500'
-          }`}
-        >
-          <GraduationCap className="w-[19px] h-[19px]" />
-          <span>{role === 'PARENT' ? 'Hỗ trợ' : 'Học sinh'}</span>
-        </button>
+        {role !== 'PARENT' && (
+          <button
+            type="button"
+            onClick={() => navigate('students')}
+            className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold px-2.5 min-h-[44px] ${
+              currentPage === 'students' || currentPage === 'student-profile'
+                ? 'text-[#2563EB]'
+                : 'text-slate-500'
+            }`}
+          >
+            <GraduationCap className="w-[19px] h-[19px]" />
+            <span>Học sinh</span>
+          </button>
+        )}
 
         <button
           type="button"

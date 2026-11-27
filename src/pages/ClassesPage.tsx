@@ -1,20 +1,22 @@
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import { ArrowLeft, Building2, Plus, Users } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { useApp } from '../context/AppContext';
-import { ClassRoom } from '../types';
+import { ClassRoom, EducationLevel, getEducationLevelFromGrade } from '../types';
 import {
   Avatar,
   Button,
   Card,
   EmptyState,
   FieldLabel,
-  inputCls,
   LevelLabel,
   Modal,
   SeverityLabel,
   ViolationStatusText,
+  inputCls,
 } from '../components/ui/Primitives';
+
+const GRADE_NUMBERS = [6, 7, 8, 9, 10, 11, 12];
 
 export const ClassesPage: React.FC<{ detailMode?: boolean }> = ({ detailMode = false }) => {
   const {
@@ -22,7 +24,6 @@ export const ClassesPage: React.FC<{ detailMode?: boolean }> = ({ detailMode = f
     visibleStudents,
     visibleViolations,
     visibleAlerts,
-    visiblePositive,
     teachers,
     studentMetricsMap,
     selectedClassId,
@@ -33,6 +34,7 @@ export const ClassesPage: React.FC<{ detailMode?: boolean }> = ({ detailMode = f
     setSelectedViolationId,
   } = useApp();
 
+  const [eduFilter, setEduFilter] = useState<'ALL' | EducationLevel>('ALL');
   const [gradeFilter, setGradeFilter] = useState('ALL');
   const [modalOpen, setModalOpen] = useState(false);
   const [form, setForm] = useState<Partial<ClassRoom>>({});
@@ -46,6 +48,8 @@ export const ClassesPage: React.FC<{ detailMode?: boolean }> = ({ detailMode = f
       code: '',
       name: '',
       grade: 'Khối 10',
+      gradeNumber: 10,
+      educationLevel: 'THPT',
       homeroomTeacherId: firstGvcn?.userId || firstGvcn?.id || '',
       homeroomTeacherName: firstGvcn?.fullName || '',
       schoolYearId: settings.activeSchoolYearId,
@@ -57,12 +61,15 @@ export const ClassesPage: React.FC<{ detailMode?: boolean }> = ({ detailMode = f
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.code?.trim() || !form.name?.trim()) return;
+    const gNum = Number(form.gradeNumber || 10);
     await saveClassRoom({
       id: form.id,
       code: form.code.trim(),
       name: form.name.trim(),
-      grade: form.grade || 'Khối 10',
-      homeroomTeacherId: form.homeroomTeacherId || 'demo-gvcn-10a1',
+      grade: `Khối ${gNum}`,
+      gradeNumber: gNum,
+      educationLevel: getEducationLevelFromGrade(gNum),
+      homeroomTeacherId: form.homeroomTeacherId || 'demo-gvcn-1',
       homeroomTeacherName: form.homeroomTeacherName || 'GVCN',
       schoolYearId: form.schoolYearId || settings.activeSchoolYearId,
       status: form.status || 'ACTIVE',
@@ -88,14 +95,14 @@ export const ClassesPage: React.FC<{ detailMode?: boolean }> = ({ detailMode = f
     const clsStudents = visibleStudents.filter((s) => s.classId === cls.id);
     const clsViolations = visibleViolations.filter((v) => v.classId === cls.id && v.status !== 'CANCELLED');
     const clsAlerts = visibleAlerts.filter((a) => a.classId === cls.id && a.status !== 'RESOLVED');
-    const clsPositive = visiblePositive.filter((p) => p.classId === cls.id);
+    const totalDeducted = clsViolations.reduce((sum, v) => sum + v.pointsDeducted, 0);
     const avgScore =
       clsStudents.length > 0
-        ? Math.round(
+        ? (
             clsStudents.reduce((sum, s) => sum + (studentMetricsMap[s.id]?.currentScore ?? 100), 0) /
-              clsStudents.length,
-          )
-        : 100;
+            clsStudents.length
+          ).toFixed(1)
+        : '100.0';
 
     const scoreChart = clsStudents.map((s) => ({
       name: s.fullName.split(' ').slice(-2).join(' '),
@@ -117,7 +124,7 @@ export const ClassesPage: React.FC<{ detailMode?: boolean }> = ({ detailMode = f
             <div>
               <h1 className="text-2xl font-extrabold text-[#172B4D]">{cls.name}</h1>
               <p className="text-sm text-slate-500">
-                {cls.grade} · GVCN: {cls.homeroomTeacherName} · {clsStudents.length} học sinh
+                {cls.educationLevel} · {cls.grade} · GVCN: {cls.homeroomTeacherName} · {clsStudents.length} học sinh
               </p>
             </div>
           </div>
@@ -127,8 +134,8 @@ export const ClassesPage: React.FC<{ detailMode?: boolean }> = ({ detailMode = f
           {[
             { id: 'overview', label: 'Tổng quan' },
             { id: 'students', label: `Học sinh (${clsStudents.length})` },
-            { id: 'behavior', label: `Hành vi (${clsViolations.length})` },
-            { id: 'score', label: 'Điểm lớp' },
+            { id: 'behavior', label: `Vi phạm (${clsViolations.length})` },
+            { id: 'score', label: 'Điểm văn minh' },
             { id: 'alerts', label: `Cảnh báo (${clsAlerts.length})` },
             { id: 'reports', label: 'Báo cáo nhanh' },
           ].map((t) => (
@@ -152,16 +159,16 @@ export const ClassesPage: React.FC<{ detailMode?: boolean }> = ({ detailMode = f
               <p className="text-2xl font-extrabold text-[#172B4D] tabular-nums mt-2">{clsStudents.length}</p>
             </Card>
             <Card>
-              <p className="text-xs text-slate-500">Điểm hành vi trung bình</p>
-              <p className="text-2xl font-extrabold text-[#3B82F6] tabular-nums mt-2">{avgScore} / 100</p>
+              <p className="text-xs text-slate-500">Điểm văn minh TB</p>
+              <p className="text-2xl font-extrabold text-[#2563EB] tabular-nums mt-2">{avgScore} / 100</p>
             </Card>
             <Card>
-              <p className="text-xs text-slate-500">Sự việc trong tháng</p>
+              <p className="text-xs text-slate-500">Tổng lượt vi phạm</p>
               <p className="text-2xl font-extrabold text-amber-600 tabular-nums mt-2">{clsViolations.length}</p>
             </Card>
             <Card>
-              <p className="text-xs text-slate-500">Hành vi tích cực</p>
-              <p className="text-2xl font-extrabold text-[#16A34A] tabular-nums mt-2">{clsPositive.length}</p>
+              <p className="text-xs text-slate-500">Tổng điểm trừ lớp</p>
+              <p className="text-2xl font-extrabold text-[#EF4444] tabular-nums mt-2">-{totalDeducted}đ</p>
             </Card>
           </div>
         )}
@@ -179,7 +186,7 @@ export const ClassesPage: React.FC<{ detailMode?: boolean }> = ({ detailMode = f
                         <button
                           type="button"
                           onClick={() => navigate('student-profile', { studentId: s.id })}
-                          className="font-bold text-sm text-[#172B4D] hover:text-[#3B82F6] cursor-pointer"
+                          className="font-bold text-sm text-[#172B4D] hover:text-[#2563EB] cursor-pointer"
                         >
                           {s.fullName}
                         </button>
@@ -187,9 +194,9 @@ export const ClassesPage: React.FC<{ detailMode?: boolean }> = ({ detailMode = f
                       </div>
                     </div>
                     <div className="text-right tabular-nums">
-                      <span className="text-sm font-extrabold text-[#172B4D]">{m?.currentScore ?? 100} đ</span>
+                      <span className="text-sm font-extrabold text-[#172B4D]">{m?.currentScore ?? 100} / 100đ</span>
                       <p className="text-xs text-slate-500">
-                        {m?.violationCountMonth ?? 0} sự việc · {m?.positiveCountMonth ?? 0} tích cực
+                        {m?.violationCountMonth ?? 0} lượt vi phạm · -{m?.deductedThisMonth ?? 0}đ
                       </p>
                     </div>
                   </div>
@@ -202,7 +209,7 @@ export const ClassesPage: React.FC<{ detailMode?: boolean }> = ({ detailMode = f
         {detailTab === 'behavior' && (
           <Card padding="none" className="overflow-hidden">
             {clsViolations.length === 0 ? (
-              <EmptyState title="Lớp chưa có sự việc vi phạm" description="Môi trường lớp học đang duy trì nề nếp rất tốt." />
+              <EmptyState title="Lớp chưa có lỗi vi phạm" description="Chưa ghi nhận lỗi vi phạm nào trong lớp này." />
             ) : (
               <div className="divide-y divide-slate-100">
                 {clsViolations.map((v) => (
@@ -215,12 +222,19 @@ export const ClassesPage: React.FC<{ detailMode?: boolean }> = ({ detailMode = f
                     <div>
                       <div className="flex items-center gap-2">
                         <span className="font-bold text-sm text-[#172B4D]">{v.studentName}</span>
-                        <span className="font-mono text-xs text-slate-500">{v.violationCode}</span>
+                        <span className="font-mono text-xs text-[#2563EB] font-bold">{v.violationCode}</span>
                         <LevelLabel level={v.level} />
                       </div>
-                      <p className="text-xs text-slate-600 mt-1">{v.violationNameVi}</p>
+                      <p className="text-xs text-slate-600 mt-1">
+                        {v.violationNameVi} · GV: {v.reporterName}
+                      </p>
                     </div>
-                    <ViolationStatusText status={v.status} />
+                    <div className="text-right shrink-0">
+                      <div className="font-extrabold text-[#EF4444] text-sm tabular-nums">
+                        -{v.pointsDeducted}đ
+                      </div>
+                      <ViolationStatusText status={v.status} />
+                    </div>
                   </button>
                 ))}
               </div>
@@ -230,7 +244,7 @@ export const ClassesPage: React.FC<{ detailMode?: boolean }> = ({ detailMode = f
 
         {detailTab === 'score' && (
           <Card>
-            <h3 className="text-base font-bold text-[#172B4D] mb-4">Phân bố điểm hành vi học sinh lớp {cls.code}</h3>
+            <h3 className="text-base font-bold text-[#172B4D] mb-4">Phân bố điểm văn minh học sinh lớp {cls.code}</h3>
             <div className="h-72">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={scoreChart}>
@@ -238,7 +252,7 @@ export const ClassesPage: React.FC<{ detailMode?: boolean }> = ({ detailMode = f
                   <XAxis dataKey="name" tick={{ fontSize: 12, fill: '#172B4D' }} />
                   <YAxis domain={[0, 100]} tick={{ fontSize: 12, fill: '#64748B' }} />
                   <Tooltip />
-                  <Bar dataKey="diem" name="Điểm tháng" fill="#3B82F6" radius={[6, 6, 0, 0]} barSize={32} />
+                  <Bar dataKey="diem" name="Điểm văn minh" fill="#2563EB" radius={[6, 6, 0, 0]} barSize={32} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -248,7 +262,7 @@ export const ClassesPage: React.FC<{ detailMode?: boolean }> = ({ detailMode = f
         {detailTab === 'alerts' && (
           <Card>
             {clsAlerts.length === 0 ? (
-              <EmptyState title="Không có cảnh báo mở" description="Lớp không có học sinh nào đang gặp cảnh báo hành vi." />
+              <EmptyState title="Không có cảnh báo mở" description="Lớp không có học sinh nào đang có cảnh báo mở." />
             ) : (
               <div className="space-y-3">
                 {clsAlerts.map((a) => (
@@ -260,7 +274,7 @@ export const ClassesPage: React.FC<{ detailMode?: boolean }> = ({ detailMode = f
                       <SeverityLabel severity={a.severity} />
                     </div>
                     <p className="text-xs text-slate-600">{a.reason}</p>
-                    <p className="text-xs text-[#3B82F6]">Gợi ý: {a.suggestedAction}</p>
+                    <p className="text-xs text-[#2563EB]">Gợi ý: {a.suggestedAction}</p>
                   </div>
                 ))}
               </div>
@@ -270,10 +284,11 @@ export const ClassesPage: React.FC<{ detailMode?: boolean }> = ({ detailMode = f
 
         {detailTab === 'reports' && (
           <Card className="space-y-3">
-            <h3 className="text-base font-bold text-[#172B4D]">Tóm tắt báo cáo lớp {cls.code}</h3>
+            <h3 className="text-base font-bold text-[#172B4D]">Tóm tắt điểm văn minh lớp {cls.code}</h3>
             <p className="text-sm text-slate-600">
-              Điểm hành vi trung bình tháng đạt <strong className="text-[#172B4D]">{avgScore}/100</strong>. Lớp ghi nhận{' '}
-              <strong>{clsPositive.length}</strong> hành vi tích cực và <strong>{clsViolations.length}</strong> sự việc cần nhắc nhở.
+              Điểm văn minh trung bình đạt <strong className="text-[#172B4D]">{avgScore}/100</strong>. Lớp ghi nhận{' '}
+              <strong>{clsViolations.length}</strong> lượt vi phạm (tổng trừ <strong>-{totalDeducted}đ</strong>) và{' '}
+              <strong>{clsAlerts.length}</strong> cảnh báo đang mở.
             </p>
             <Button variant="secondary" onClick={() => navigate('reports')}>
               Mở Trung tâm Báo cáo & Xuất Excel
@@ -285,24 +300,50 @@ export const ClassesPage: React.FC<{ detailMode?: boolean }> = ({ detailMode = f
   }
 
   // LIST VIEW
-  const grades = Array.from(new Set(visibleClasses.map((c) => c.grade)));
-  const filtered = visibleClasses.filter((c) => gradeFilter === 'ALL' || c.grade === gradeFilter);
+  const grades = Array.from(
+    new Set(
+      visibleClasses
+        .filter((c) => eduFilter === 'ALL' || c.educationLevel === eduFilter)
+        .map((c) => c.gradeNumber),
+    ),
+  ).sort((a, b) => a - b);
+
+  const filtered = visibleClasses
+    .filter((c) => eduFilter === 'ALL' || c.educationLevel === eduFilter)
+    .filter((c) => gradeFilter === 'ALL' || String(c.gradeNumber) === gradeFilter)
+    .sort((a, b) => a.gradeNumber - b.gradeNumber || a.code.localeCompare(b.code));
 
   return (
     <div className="space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-extrabold text-[#172B4D] tracking-tight">Quản lý lớp học</h1>
+          <h1 className="text-2xl font-extrabold text-[#172B4D] tracking-tight">Quản lý lớp học (THCS & THPT)</h1>
           <p className="text-sm text-slate-500 mt-0.5">
-            Theo dõi sĩ số, GVCN phụ trách, điểm hành vi trung bình và cảnh báo của từng lớp.
+            Theo dõi sĩ số, GVCN phụ trách, điểm văn minh trung bình và cảnh báo của các lớp khối 6–12.
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          <select value={gradeFilter} onChange={(e) => setGradeFilter(e.target.value)} className={inputCls}>
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            value={eduFilter}
+            onChange={(e) => {
+              setEduFilter(e.target.value as 'ALL' | EducationLevel);
+              setGradeFilter('ALL');
+            }}
+            className={`${inputCls} w-36`}
+          >
+            <option value="ALL">Tất cả cấp</option>
+            <option value="THCS">Cấp THCS</option>
+            <option value="THPT">Cấp THPT</option>
+          </select>
+          <select
+            value={gradeFilter}
+            onChange={(e) => setGradeFilter(e.target.value)}
+            className={`${inputCls} w-36`}
+          >
             <option value="ALL">Tất cả khối</option>
             {grades.map((g) => (
-              <option key={g} value={g}>
-                {g}
+              <option key={g} value={String(g)}>
+                Khối {g}
               </option>
             ))}
           </select>
@@ -320,27 +361,29 @@ export const ClassesPage: React.FC<{ detailMode?: boolean }> = ({ detailMode = f
           const clsStudents = visibleStudents.filter((s) => s.classId === cls.id);
           const avgScore =
             clsStudents.length > 0
-              ? Math.round(
+              ? (
                   clsStudents.reduce((s, x) => s + (studentMetricsMap[x.id]?.currentScore ?? 100), 0) /
-                    clsStudents.length,
-                )
-              : 100;
+                  clsStudents.length
+                ).toFixed(1)
+              : '100.0';
           const openAlerts = visibleAlerts.filter((a) => a.classId === cls.id && a.status !== 'RESOLVED').length;
           return (
             <Card key={cls.id} className="flex flex-col justify-between gap-4 hover:border-slate-300 transition-colors">
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 rounded-lg bg-[#EAF2FF] text-[#172B4D] flex items-center justify-center font-bold">
-                    <Building2 className="w-5 h-5 text-[#3B82F6]" />
+                    <Building2 className="w-5 h-5 text-[#2563EB]" />
                   </div>
                   <div>
                     <h3 className="text-base font-bold text-[#172B4D]">{cls.name}</h3>
                     <p className="text-xs text-slate-500">
-                      {cls.grade} · GVCN: {cls.homeroomTeacherName}
+                      {cls.educationLevel} · {cls.grade} · GVCN: {cls.homeroomTeacherName}
                     </p>
                   </div>
                 </div>
-                <span className="text-xs font-semibold text-[#16A34A]">Hoạt động</span>
+                <span className="text-xs font-bold px-2 py-0.5 rounded bg-[#EAF2FF] text-[#2563EB]">
+                  {cls.educationLevel}
+                </span>
               </div>
 
               <div className="grid grid-cols-3 gap-2 pt-3 border-t border-slate-100 text-xs">
@@ -353,7 +396,7 @@ export const ClassesPage: React.FC<{ detailMode?: boolean }> = ({ detailMode = f
                 </div>
                 <div>
                   <p className="text-slate-400">Điểm TB</p>
-                  <p className="font-bold text-[#3B82F6] tabular-nums mt-0.5">{avgScore} / 100</p>
+                  <p className="font-bold text-[#2563EB] tabular-nums mt-0.5">{avgScore} / 100</p>
                 </div>
                 <div>
                   <p className="text-slate-400">Cảnh báo</p>
@@ -396,17 +439,31 @@ export const ClassesPage: React.FC<{ detailMode?: boolean }> = ({ detailMode = f
                 type="text"
                 required
                 value={form.code || ''}
-                onChange={(e) => setForm((p) => ({ ...p, code: e.target.value, name: p.name || `Lớp ${e.target.value}` }))}
-                placeholder="VD: 10A3"
+                onChange={(e) => setForm((p) => ({ ...p, code: e.target.value, name: p.id ? p.name : `Lớp ${e.target.value}` }))}
+                placeholder="VD: 8A2 hoặc 10A3"
                 className={inputCls}
               />
             </div>
             <div>
-              <FieldLabel required>Khối</FieldLabel>
-              <select value={form.grade || 'Khối 10'} onChange={(e) => setForm((p) => ({ ...p, grade: e.target.value }))} className={inputCls}>
-                <option value="Khối 10">Khối 10</option>
-                <option value="Khối 11">Khối 11</option>
-                <option value="Khối 12">Khối 12</option>
+              <FieldLabel required>Khối (6–12)</FieldLabel>
+              <select
+                value={form.gradeNumber || 10}
+                onChange={(e) => {
+                  const g = Number(e.target.value);
+                  setForm((p) => ({
+                    ...p,
+                    gradeNumber: g,
+                    grade: `Khối ${g}`,
+                    educationLevel: getEducationLevelFromGrade(g),
+                  }));
+                }}
+                className={inputCls}
+              >
+                {GRADE_NUMBERS.map((g) => (
+                  <option key={g} value={g}>
+                    Khối {g} ({g <= 9 ? 'THCS' : 'THPT'})
+                  </option>
+                ))}
               </select>
             </div>
           </div>

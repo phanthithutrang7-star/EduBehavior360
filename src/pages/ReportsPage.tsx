@@ -1,385 +1,454 @@
 import React, { useMemo, useState } from 'react';
-import { Download, FileSpreadsheet, Printer } from 'lucide-react';
+import { Download, FileSpreadsheet } from 'lucide-react';
 import {
   Bar,
   BarChart,
   CartesianGrid,
+  Cell,
+  Pie,
+  PieChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from 'recharts';
 import { useApp } from '../context/AppContext';
+import {
+  EducationLevel,
+  ViolationLevel,
+  getCurrentMonthKey,
+  getScoreTier,
+  getWeekOfMonth,
+} from '../types';
 import { Button, Card, inputCls } from '../components/ui/Primitives';
-import { exportToCsv, exportToExcel } from '../utils/excel';
+import { exportToExcel } from '../utils/excel';
 
-type ReportLens = 'school' | 'grade' | 'class' | 'student' | 'teacher' | 'behavior';
+const LEVEL_COLORS: Record<ViolationLevel, string> = {
+  1: '#3B82F6',
+  2: '#F59E0B',
+  3: '#F87171',
+  4: '#A855F7',
+};
 
 export const ReportsPage: React.FC = () => {
   const {
-    visibleStudents,
     visibleClasses,
+    visibleStudents,
     visibleViolations,
-    visiblePositive,
-    teachers,
     studentMetricsMap,
-    schoolYears,
     settings,
+    addToast,
   } = useApp();
 
-  const [lens, setLens] = useState<ReportLens>('school');
-  const [gradeFilter, setGradeFilter] = useState('ALL');
-  const [classFilter, setClassFilter] = useState('ALL');
-  const [levelFilter, setLevelFilter] = useState('ALL');
+  const [monthFilter, setMonthFilter] = useState<'CURRENT' | 'ALL'>('CURRENT');
+  const [weekFilter, setWeekFilter] = useState<'ALL' | '1' | '2' | '3' | '4'>('ALL');
+  const [eduFilter, setEduFilter] = useState<'ALL' | EducationLevel>('ALL');
+  const [gradeFilter, setGradeFilter] = useState<string>('ALL');
+  const [classFilter, setClassFilter] = useState<string>('ALL');
 
-  const activeViolations = useMemo(
+  const currentMonth = getCurrentMonthKey();
+
+  const gradeOptions = useMemo(() => {
+    const set = new Set<number>();
+    visibleClasses.forEach((c) => {
+      if (eduFilter === 'ALL' || c.educationLevel === eduFilter) set.add(c.gradeNumber);
+    });
+    return Array.from(set).sort((a, b) => a - b);
+  }, [visibleClasses, eduFilter]);
+
+  const classOptions = useMemo(
     () =>
-      visibleViolations
-        .filter((v) => v.status !== 'CANCELLED')
-        .filter((v) => gradeFilter === 'ALL' || v.grade === gradeFilter)
-        .filter((v) => classFilter === 'ALL' || v.classId === classFilter)
-        .filter((v) => levelFilter === 'ALL' || String(v.level) === levelFilter),
-    [visibleViolations, gradeFilter, classFilter, levelFilter],
+      visibleClasses
+        .filter((c) => (eduFilter === 'ALL' ? true : c.educationLevel === eduFilter))
+        .filter((c) => (gradeFilter === 'ALL' ? true : String(c.gradeNumber) === gradeFilter))
+        .sort((a, b) => a.gradeNumber - b.gradeNumber || a.code.localeCompare(b.code)),
+    [visibleClasses, eduFilter, gradeFilter],
   );
 
   const scopedStudents = useMemo(
     () =>
-      visibleStudents
-        .filter((s) => gradeFilter === 'ALL' || s.grade === gradeFilter)
-        .filter((s) => classFilter === 'ALL' || s.classId === classFilter),
-    [visibleStudents, gradeFilter, classFilter],
+      visibleStudents.filter((s) => {
+        if (eduFilter !== 'ALL' && s.educationLevel !== eduFilter) return false;
+        if (gradeFilter !== 'ALL' && String(s.gradeNumber) !== gradeFilter) return false;
+        if (classFilter !== 'ALL' && s.classId !== classFilter) return false;
+        return true;
+      }),
+    [visibleStudents, eduFilter, gradeFilter, classFilter],
+  );
+
+  const scopedStudentIds = useMemo(() => new Set(scopedStudents.map((s) => s.id)), [scopedStudents]);
+
+  const scopedViolations = useMemo(
+    () =>
+      visibleViolations.filter((v) => {
+        if (v.status === 'CANCELLED') return false;
+        if (!scopedStudentIds.has(v.studentId)) return false;
+        if (monthFilter === 'CURRENT' && v.monthKey !== currentMonth) return false;
+        if (weekFilter !== 'ALL' && String(getWeekOfMonth(v.occurredAt)) !== weekFilter) return false;
+        return true;
+      }),
+    [visibleViolations, scopedStudentIds, monthFilter, weekFilter, currentMonth],
   );
 
   const avgScore = useMemo(() => {
-    if (scopedStudents.length === 0) return 100;
-    return Math.round(
-      scopedStudents.reduce((s, x) => s + (studentMetricsMap[x.id]?.currentScore ?? 100), 0) /
-        scopedStudents.length,
-    );
+    if (scopedStudents.length === 0) return '100.0';
+    const sum = scopedStudents.reduce((acc, s) => acc + (studentMetricsMap[s.id]?.currentScore ?? 100), 0);
+    return (sum / scopedStudents.length).toFixed(1);
   }, [scopedStudents, studentMetricsMap]);
 
-  const gradeSummary = useMemo(() => {
-    const grades = Array.from(new Set(visibleClasses.map((c) => c.grade)));
-    return grades.map((g) => {
-      const stus = visibleStudents.filter((s) => s.grade === g);
-      const viols = activeViolations.filter((v) => v.grade === g);
-      const pos = visiblePositive.filter((p) => stus.some((s) => s.id === p.studentId));
+  const levelData = useMemo(() => {
+    const counts: Record<ViolationLevel, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
+    scopedViolations.forEach((v) => {
+      counts[v.level] = (counts[v.level] || 0) + 1;
+    });
+    const total = scopedViolations.length;
+    return ([1, 2, 3, 4] as ViolationLevel[]).map((lvl) => ({
+      name: `Cấp ${lvl}`,
+      value: counts[lvl],
+      pct: total > 0 ? Math.round((counts[lvl] / total) * 100) : 0,
+      color: LEVEL_COLORS[lvl],
+    }));
+  }, [scopedViolations]);
+
+  const top5Codes = useMemo(() => {
+    const map = new Map<string, { code: string; name: string; count: number; points: number }>();
+    scopedViolations.forEach((v) => {
+      const cur = map.get(v.violationCode);
+      if (cur) {
+        cur.count += 1;
+        cur.points += v.pointsDeducted;
+      } else {
+        map.set(v.violationCode, {
+          code: v.violationCode,
+          name: `${v.violationCode} · ${v.violationNameVi}`,
+          count: 1,
+          points: v.pointsDeducted,
+        });
+      }
+    });
+    return Array.from(map.values())
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 5);
+  }, [scopedViolations]);
+
+  const classStats = useMemo(() => {
+    return classOptions.map((c) => {
+      const stus = scopedStudents.filter((s) => s.classId === c.id);
+      const clsViols = scopedViolations.filter((v) => v.classId === c.id);
       const avg =
         stus.length > 0
-          ? Math.round(stus.reduce((sum, s) => sum + (studentMetricsMap[s.id]?.currentScore ?? 100), 0) / stus.length)
+          ? Number(
+              (
+                stus.reduce((acc, s) => acc + (studentMetricsMap[s.id]?.currentScore ?? 100), 0) /
+                stus.length
+              ).toFixed(1),
+            )
           : 100;
       return {
-        name: g,
-        hocSinh: stus.length,
-        suViec: viols.length,
-        taiPham: viols.filter((v) => v.isRepeat).length,
-        tichCuc: pos.length,
-        diemTB: avg,
+        cls: c,
+        studentCount: stus.length,
+        avgScore: avg,
+        violations: clsViols.length,
+        severeCount: clsViols.filter((v) => v.level >= 3).length,
+        repeatCount: clsViols.filter((v) => v.isRepeat).length,
+        totalDeducted: clsViols.reduce((s, v) => s + v.pointsDeducted, 0),
       };
     });
-  }, [visibleClasses, visibleStudents, activeViolations, visiblePositive, studentMetricsMap]);
+  }, [classOptions, scopedStudents, scopedViolations, studentMetricsMap]);
 
-  const classSummary = useMemo(() => {
-    return visibleClasses.map((c) => {
-      const stus = visibleStudents.filter((s) => s.classId === c.id);
-      const viols = activeViolations.filter((v) => v.classId === c.id);
-      const pos = visiblePositive.filter((p) => p.classId === c.id);
-      const avg =
-        stus.length > 0
-          ? Math.round(stus.reduce((sum, s) => sum + (studentMetricsMap[s.id]?.currentScore ?? 100), 0) / stus.length)
-          : 100;
-      return {
-        name: c.code,
-        khoi: c.grade,
-        gvcn: c.homeroomTeacherName,
-        hocSinh: stus.length,
-        suViec: viols.length,
-        taiPham: viols.filter((v) => v.isRepeat).length,
-        tichCuc: pos.length,
-        diemTB: avg,
-      };
-    });
-  }, [visibleClasses, visibleStudents, activeViolations, visiblePositive, studentMetricsMap]);
-
-  const teacherSummary = useMemo(() => {
-    const map: Record<string, { name: string; total: number; verified: number; pending: number }> = {};
-    teachers.forEach((t) => {
-      map[t.fullName] = { name: t.fullName, total: 0, verified: 0, pending: 0 };
-    });
-    activeViolations.forEach((v) => {
-      if (!map[v.reporterName]) {
-        map[v.reporterName] = { name: v.reporterName, total: 0, verified: 0, pending: 0 };
-      }
-      map[v.reporterName].total += 1;
-      if (v.status === 'VERIFIED' || v.status === 'ADJUSTED') map[v.reporterName].verified += 1;
-      if (v.status === 'PENDING_VERIFICATION') map[v.reporterName].pending += 1;
-    });
-    return Object.values(map).sort((a, b) => b.total - a.total);
-  }, [teachers, activeViolations]);
-
-  const behaviorSummary = useMemo(() => {
-    const map: Record<string, { code: string; name: string; level: number; count: number }> = {};
-    activeViolations.forEach((v) => {
-      if (!map[v.violationCode]) {
-        map[v.violationCode] = { code: v.violationCode, name: v.violationNameVi, level: v.level, count: 0 };
-      }
-      map[v.violationCode].count += 1;
-    });
-    return Object.values(map).sort((a, b) => b.count - a.count);
-  }, [activeViolations]);
-
-  const exportRows = () => {
-    if (lens === 'grade') return gradeSummary;
-    if (lens === 'class') return classSummary;
-    if (lens === 'teacher') return teacherSummary;
-    if (lens === 'behavior') return behaviorSummary;
-    return scopedStudents.map((s) => {
-      const m = studentMetricsMap[s.id];
-      return {
-        'Mã HS': s.studentCode,
-        'Học sinh': s.fullName,
-        'Lớp': s.className,
-        'Khối': s.grade,
-        'Điểm hiện tại': m?.currentScore ?? 100,
-        'Sự việc': m?.violationCountMonth ?? 0,
-        'Tái phạm': m?.repeatCountMonth ?? 0,
-        'Tích cực': m?.positiveCountMonth ?? 0,
-      };
-    });
+  const exportClassSummaryExcel = () => {
+    exportToExcel(
+      classStats.map((r) => ({
+        Lớp: r.cls.code,
+        'Cấp học': r.cls.educationLevel,
+        Khối: r.cls.gradeNumber,
+        GVCN: r.cls.homeroomTeacherName,
+        'Sĩ số': r.studentCount,
+        'Điểm văn minh TB': r.avgScore,
+        'Tổng lượt vi phạm': r.violations,
+        'Vi phạm Cấp 3–4': r.severeCount,
+        'Lượt tái phạm': r.repeatCount,
+        'Tổng điểm trừ': r.totalDeducted,
+      })),
+      `BaoCaoTheoLop_${currentMonth}.xlsx`,
+      'TongHopLop',
+    );
+    addToast('success', 'Đã xuất báo cáo tổng hợp theo lớp ra Excel.');
   };
 
-  const activeSchoolYear = schoolYears.find((y) => y.id === settings.activeSchoolYearId)?.name || '2026 – 2027';
+  const exportStudentSummaryExcel = () => {
+    exportToExcel(
+      scopedStudents.map((s) => {
+        const m = studentMetricsMap[s.id];
+        const stuV = scopedViolations.filter((v) => v.studentId === s.id);
+        return {
+          'Mã HS': s.studentCode,
+          'Họ và tên': s.fullName,
+          Lớp: s.className,
+          'Cấp học': s.educationLevel,
+          Khối: s.gradeNumber,
+          'Điểm khởi đầu': 100,
+          'Điểm trừ trong kỳ': stuV.reduce((acc, v) => acc + v.pointsDeducted, 0),
+          'Điểm văn minh tháng': m?.currentScore ?? 100,
+          'Số lượt vi phạm': stuV.length,
+          'Xếp loại': getScoreTier(m?.currentScore ?? 100, settings).label,
+        };
+      }),
+      `BaoCaoTheoHocSinh_${currentMonth}.xlsx`,
+      'HocSinh',
+    );
+    addToast('success', 'Đã xuất báo cáo điểm văn minh học sinh ra Excel.');
+  };
+
+  const exportViolationsExcel = () => {
+    exportToExcel(
+      scopedViolations.map((v) => ({
+        'Mã phiếu': v.recordCode,
+        'Thời gian': new Date(v.occurredAt).toLocaleString('vi-VN'),
+        'Học sinh': v.studentName,
+        'Mã HS': v.studentCode,
+        Lớp: v.className,
+        'Mã lỗi': v.violationCode,
+        'Tên lỗi': v.violationNameVi,
+        'Cấp độ': `Cấp ${v.level}`,
+        'Điểm trừ': -v.pointsDeducted,
+        'Giáo viên': v.reporterName,
+        'Môn học': v.reporterSubject || '—',
+      })),
+      `ChiTietViPham_${currentMonth}.xlsx`,
+      'ChiTietViPham',
+    );
+    addToast('success', 'Đã xuất danh sách chi tiết vi phạm ra Excel.');
+  };
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-extrabold text-[#172B4D] tracking-tight">Trung tâm Báo cáo & Phân tích</h1>
+          <h1 className="text-2xl font-extrabold text-[#172B4D]">Báo cáo & Thống kê Điểm văn minh</h1>
           <p className="text-sm text-slate-500 mt-0.5">
-            {activeSchoolYear} · {settings.activeSemester} · Tổng hợp đa chiều phục vụ Ban Giám Hiệu và GVCN.
+            Phân tích theo Tháng, Tuần, Cấp học (THCS / THPT), Khối (6–12) và Lớp; hỗ trợ xuất Excel nhiều góc độ.
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2 no-print">
-          <Button
-            variant="secondary"
-            onClick={() => exportToExcel(exportRows() as Record<string, unknown>[], `bao-cao-${lens}-edubehavior360.xlsx`, 'BaoCao')}
-          >
-            <FileSpreadsheet className="w-4 h-4" />
-            Xuất Excel
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="secondary" size="sm" onClick={exportClassSummaryExcel}>
+            <FileSpreadsheet className="w-4 h-4 text-[#16A34A]" />
+            Excel theo lớp
           </Button>
-          <Button
-            variant="secondary"
-            onClick={() => exportToCsv(exportRows() as Record<string, unknown>[], `bao-cao-${lens}-edubehavior360.csv`)}
-          >
+          <Button variant="secondary" size="sm" onClick={exportStudentSummaryExcel}>
+            <Download className="w-4 h-4 text-[#2563EB]" />
+            Excel học sinh
+          </Button>
+          <Button variant="primary" size="sm" onClick={exportViolationsExcel}>
             <Download className="w-4 h-4" />
-            Xuất CSV
-          </Button>
-          <Button variant="secondary" onClick={() => window.print()}>
-            <Printer className="w-4 h-4" />
-            In / PDF
+            Excel chi tiết lỗi
           </Button>
         </div>
       </div>
 
-      {/* Report Lens Tabs & Filters */}
-      <Card padding="sm" className="space-y-3 no-print">
-        <div className="flex items-center gap-1 overflow-x-auto bg-slate-100 p-1 rounded-lg">
-          {[
-            { id: 'school', label: 'Toàn trường' },
-            { id: 'grade', label: 'Theo khối' },
-            { id: 'class', label: 'Theo lớp' },
-            { id: 'student', label: 'Theo học sinh' },
-            { id: 'teacher', label: 'Theo giáo viên' },
-            { id: 'behavior', label: 'Theo hành vi' },
-          ].map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setLens(t.id as ReportLens)}
-              className={`px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap cursor-pointer ${
-                lens === t.id ? 'bg-white text-[#172B4D] shadow-sm' : 'text-slate-600 hover:text-[#172B4D]'
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <select value={gradeFilter} onChange={(e) => setGradeFilter(e.target.value)} className={inputCls}>
-            <option value="ALL">Tất cả khối</option>
-            <option value="Khối 10">Khối 10</option>
-            <option value="Khối 11">Khối 11</option>
-            <option value="Khối 12">Khối 12</option>
+      {/* Filters */}
+      <Card padding="sm">
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+          <select
+            value={monthFilter}
+            onChange={(e) => setMonthFilter(e.target.value as 'CURRENT' | 'ALL')}
+            className={inputCls}
+          >
+            <option value="CURRENT">Tháng {currentMonth}</option>
+            <option value="ALL">Tất cả tháng</option>
           </select>
-          <select value={classFilter} onChange={(e) => setClassFilter(e.target.value)} className={inputCls}>
+
+          <select
+            value={weekFilter}
+            onChange={(e) => setWeekFilter(e.target.value as typeof weekFilter)}
+            className={inputCls}
+          >
+            <option value="ALL">Tất cả tuần</option>
+            <option value="1">Tuần 1</option>
+            <option value="2">Tuần 2</option>
+            <option value="3">Tuần 3</option>
+            <option value="4">Tuần 4</option>
+          </select>
+
+          <select
+            value={eduFilter}
+            onChange={(e) => {
+              setEduFilter(e.target.value as 'ALL' | EducationLevel);
+              setGradeFilter('ALL');
+              setClassFilter('ALL');
+            }}
+            className={inputCls}
+          >
+            <option value="ALL">Tất cả cấp học</option>
+            <option value="THCS">Cấp THCS (6–9)</option>
+            <option value="THPT">Cấp THPT (10–12)</option>
+          </select>
+
+          <select
+            value={gradeFilter}
+            onChange={(e) => {
+              setGradeFilter(e.target.value);
+              setClassFilter('ALL');
+            }}
+            className={inputCls}
+          >
+            <option value="ALL">Tất cả khối</option>
+            {gradeOptions.map((g) => (
+              <option key={g} value={String(g)}>
+                Khối {g}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={classFilter}
+            onChange={(e) => setClassFilter(e.target.value)}
+            className={inputCls}
+          >
             <option value="ALL">Tất cả lớp</option>
-            {visibleClasses.map((c) => (
+            {classOptions.map((c) => (
               <option key={c.id} value={c.id}>
                 Lớp {c.code}
               </option>
             ))}
           </select>
-          <select value={levelFilter} onChange={(e) => setLevelFilter(e.target.value)} className={inputCls}>
-            <option value="ALL">Tất cả cấp độ</option>
-            <option value="1">Cấp độ 1</option>
-            <option value="2">Cấp độ 2</option>
-            <option value="3">Cấp độ 3</option>
-            <option value="4">Cấp độ 4</option>
-          </select>
         </div>
       </Card>
 
-      {/* Top KPI Summary */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <Card>
-          <p className="text-xs text-slate-500">Học sinh trong phạm vi</p>
-          <p className="text-2xl font-extrabold text-[#172B4D] tabular-nums mt-1.5">{scopedStudents.length}</p>
+      {/* Top Metrics */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <Card padding="sm">
+          <p className="text-xs font-semibold text-slate-500">Điểm văn minh trung bình</p>
+          <p className="text-2xl font-extrabold text-[#172B4D] tabular-nums mt-1">{avgScore}/100</p>
         </Card>
-        <Card>
-          <p className="text-xs text-slate-500">Điểm hành vi trung bình</p>
-          <p className="text-2xl font-extrabold text-[#3B82F6] tabular-nums mt-1.5">{avgScore} / 100</p>
+        <Card padding="sm">
+          <p className="text-xs font-semibold text-slate-500">Tổng lượt vi phạm</p>
+          <p className="text-2xl font-extrabold text-[#172B4D] tabular-nums mt-1">
+            {scopedViolations.length}
+          </p>
         </Card>
-        <Card>
-          <p className="text-xs text-slate-500">Tổng sự việc ghi nhận</p>
-          <p className="text-2xl font-extrabold text-[#172B4D] tabular-nums mt-1.5">{activeViolations.length}</p>
+        <Card padding="sm">
+          <p className="text-xs font-semibold text-slate-500">Vi phạm Cấp 3–4</p>
+          <p className="text-2xl font-extrabold text-[#EF4444] tabular-nums mt-1">
+            {scopedViolations.filter((v) => v.level >= 3).length}
+          </p>
         </Card>
-        <Card>
-          <p className="text-xs text-slate-500">Hành vi tích cực</p>
-          <p className="text-2xl font-extrabold text-[#16A34A] tabular-nums mt-1.5">{visiblePositive.length}</p>
+        <Card padding="sm">
+          <p className="text-xs font-semibold text-slate-500">Tổng điểm trừ trong kỳ</p>
+          <p className="text-2xl font-extrabold text-[#D97706] tabular-nums mt-1">
+            -{scopedViolations.reduce((s, v) => s + v.pointsDeducted, 0)}đ
+          </p>
         </Card>
       </div>
 
-      {/* Visual Chart */}
-      <Card>
-        <h2 className="text-base font-bold text-[#172B4D] mb-4">
-          {lens === 'grade'
-            ? 'So sánh khối học (Sự việc vs Tích cực)'
-            : lens === 'teacher'
-              ? 'Số lượng ghi nhận theo giáo viên'
-              : lens === 'behavior'
-                ? 'Nhóm mã hành vi ghi nhận nhiều nhất'
-                : 'So sánh lớp học (Sự việc vs Tích cực)'}
-        </h2>
-        <div className="h-72">
-          <ResponsiveContainer width="100%" height="100%">
-            {lens === 'grade' ? (
-              <BarChart data={gradeSummary}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
-                <XAxis dataKey="name" tick={{ fontSize: 12, fill: '#172B4D' }} />
-                <YAxis allowDecimals={false} />
-                <Tooltip />
-                <Bar dataKey="suViec" name="Sự việc" fill="#3B82F6" radius={[6, 6, 0, 0]} barSize={28} />
-                <Bar dataKey="tichCuc" name="Tích cực" fill="#16A34A" radius={[6, 6, 0, 0]} barSize={28} />
+      {/* Charts */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <Card className="lg:col-span-7">
+          <h2 className="text-base font-bold text-[#172B4D] mb-4">Top 5 mã lỗi phổ biến nhất</h2>
+          <div className="h-[250px]">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={top5Codes} layout="vertical" margin={{ top: 4, right: 20, left: 10, bottom: 4 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" horizontal={false} />
+                <XAxis type="number" allowDecimals={false} tick={{ fontSize: 11, fill: '#64748B' }} />
+                <YAxis
+                  type="category"
+                  dataKey="code"
+                  width={56}
+                  tick={{ fontSize: 11, fontWeight: 700, fill: '#172B4D' }}
+                />
+                <Tooltip
+                  formatter={(val: unknown) => [`${val} lượt`, 'Số lần vi phạm']}
+                  labelFormatter={(label) => top5Codes.find((x) => x.code === label)?.name || String(label)}
+                />
+                <Bar dataKey="count" fill="#2563EB" radius={[0, 8, 8, 0]} barSize={22} />
               </BarChart>
-            ) : lens === 'teacher' ? (
-              <BarChart data={teacherSummary}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
-                <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#172B4D' }} />
-                <YAxis allowDecimals={false} />
-                <Tooltip />
-                <Bar dataKey="total" name="Tổng bản ghi" fill="#172B4D" radius={[6, 6, 0, 0]} barSize={28} />
-              </BarChart>
-            ) : lens === 'behavior' ? (
-              <BarChart data={behaviorSummary}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
-                <XAxis dataKey="code" tick={{ fontSize: 12, fill: '#172B4D' }} />
-                <YAxis allowDecimals={false} />
-                <Tooltip />
-                <Bar dataKey="count" name="Lượt ghi nhận" fill="#3B82F6" radius={[6, 6, 0, 0]} barSize={28} />
-              </BarChart>
-            ) : (
-              <BarChart data={classSummary}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
-                <XAxis dataKey="name" tick={{ fontSize: 12, fill: '#172B4D' }} />
-                <YAxis allowDecimals={false} />
-                <Tooltip />
-                <Bar dataKey="suViec" name="Sự việc" fill="#3B82F6" radius={[6, 6, 0, 0]} barSize={28} />
-                <Bar dataKey="tichCuc" name="Tích cực" fill="#16A34A" radius={[6, 6, 0, 0]} barSize={28} />
-              </BarChart>
-            )}
-          </ResponsiveContainer>
-        </div>
-      </Card>
+            </ResponsiveContainer>
+          </div>
+        </Card>
 
-      {/* Detailed Data Table */}
+        <Card className="lg:col-span-5">
+          <h2 className="text-base font-bold text-[#172B4D] mb-4">Tỷ lệ lỗi theo Cấp 1 – 4 (%)</h2>
+          <div className="flex items-center gap-4">
+            <div className="w-[160px] h-[180px] shrink-0">
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie
+                    data={
+                      scopedViolations.length > 0
+                        ? levelData
+                        : [{ name: 'Chưa có', value: 1, color: '#E2E8F0' }]
+                    }
+                    dataKey="value"
+                    innerRadius={48}
+                    outerRadius={72}
+                    paddingAngle={2}
+                  >
+                    {(scopedViolations.length > 0 ? levelData : [{ color: '#E2E8F0' }]).map(
+                      (entry, idx) => (
+                        <Cell key={idx} fill={entry.color} stroke="none" />
+                      ),
+                    )}
+                  </Pie>
+                </PieChart>
+              </ResponsiveContainer>
+            </div>
+            <div className="flex-1 space-y-3 text-xs">
+              {levelData.map((l) => (
+                <div key={l.name} className="flex items-center justify-between">
+                  <span className="flex items-center gap-2 font-semibold text-slate-600">
+                    <span className="w-3 h-3 rounded-full" style={{ backgroundColor: l.color }} />
+                    {l.name}
+                  </span>
+                  <span className="font-extrabold text-[#172B4D] tabular-nums">
+                    {l.pct}% ({l.value})
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </Card>
+      </div>
+
+      {/* Class Summary Table */}
       <Card padding="none" className="overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-slate-100 font-bold text-sm text-[#172B4D]">
-          Bảng số liệu chi tiết
+        <div className="px-5 py-4 border-b border-slate-100">
+          <h2 className="text-base font-bold text-[#172B4D]">Bảng tổng hợp điểm văn minh theo lớp</h2>
         </div>
         <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-sm">
+          <table className="w-full text-left text-sm">
             <thead>
-              <tr className="border-b border-slate-100 text-[11px] font-semibold text-slate-500 bg-slate-50/70">
-                {lens === 'teacher' ? (
-                  <>
-                    <th className="py-2.5 px-4">Giáo viên</th>
-                    <th className="py-2.5 px-4 text-right">Tổng bản ghi</th>
-                    <th className="py-2.5 px-4 text-right">Đã xác minh</th>
-                    <th className="py-2.5 px-4 text-right">Chờ xác minh</th>
-                  </>
-                ) : lens === 'behavior' ? (
-                  <>
-                    <th className="py-2.5 px-4">Mã lỗi</th>
-                    <th className="py-2.5 px-4">Tên hành vi</th>
-                    <th className="py-2.5 px-4 text-right">Cấp độ</th>
-                    <th className="py-2.5 px-4 text-right">Số lượt</th>
-                  </>
-                ) : (
-                  <>
-                    <th className="py-2.5 px-4">Đơn vị / Lớp</th>
-                    <th className="py-2.5 px-4 text-right">Học sinh</th>
-                    <th className="py-2.5 px-4 text-right">Điểm TB</th>
-                    <th className="py-2.5 px-4 text-right">Sự việc</th>
-                    <th className="py-2.5 px-4 text-right">Tái phạm</th>
-                    <th className="py-2.5 px-4 text-right">Tích cực</th>
-                  </>
-                )}
+              <tr className="bg-slate-50/80 border-b border-slate-100 text-[11px] font-bold text-slate-500">
+                <th className="py-3 px-4">Lớp</th>
+                <th className="py-3 px-4">Cấp / Khối</th>
+                <th className="py-3 px-4">GVCN</th>
+                <th className="py-3 px-4 text-center">Sĩ số</th>
+                <th className="py-3 px-4 text-center">Điểm TB</th>
+                <th className="py-3 px-4 text-center">Lượt vi phạm</th>
+                <th className="py-3 px-4 text-center">Cấp 3–4</th>
+                <th className="py-3 px-4 text-right">Tổng điểm trừ</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 tabular-nums">
-              {lens === 'teacher' &&
-                teacherSummary.map((r) => (
-                  <tr key={r.name}>
-                    <td className="py-3 px-4 font-semibold text-[#172B4D]">{r.name}</td>
-                    <td className="py-3 px-4 text-right font-bold">{r.total}</td>
-                    <td className="py-3 px-4 text-right text-[#16A34A]">{r.verified}</td>
-                    <td className="py-3 px-4 text-right text-amber-700">{r.pending}</td>
-                  </tr>
-                ))}
-              {lens === 'behavior' &&
-                behaviorSummary.map((r) => (
-                  <tr key={r.code}>
-                    <td className="py-3 px-4 font-mono font-bold text-[#172B4D]">{r.code}</td>
-                    <td className="py-3 px-4">{r.name}</td>
-                    <td className="py-3 px-4 text-right">Cấp {r.level}</td>
-                    <td className="py-3 px-4 text-right font-bold">{r.count}</td>
-                  </tr>
-                ))}
-              {(lens === 'school' || lens === 'class' || lens === 'student') &&
-                classSummary.map((r) => (
-                  <tr key={r.name}>
-                    <td className="py-3 px-4 font-semibold text-[#172B4D]">
-                      Lớp {r.name} <span className="text-xs font-normal text-slate-400">· {r.gvcn}</span>
-                    </td>
-                    <td className="py-3 px-4 text-right">{r.hocSinh}</td>
-                    <td className="py-3 px-4 text-right font-bold text-[#3B82F6]">{r.diemTB}</td>
-                    <td className="py-3 px-4 text-right">{r.suViec}</td>
-                    <td className="py-3 px-4 text-right text-amber-700">{r.taiPham}</td>
-                    <td className="py-3 px-4 text-right text-[#16A34A] font-semibold">{r.tichCuc}</td>
-                  </tr>
-                ))}
-              {lens === 'grade' &&
-                gradeSummary.map((r) => (
-                  <tr key={r.name}>
-                    <td className="py-3 px-4 font-semibold text-[#172B4D]">{r.name}</td>
-                    <td className="py-3 px-4 text-right">{r.hocSinh}</td>
-                    <td className="py-3 px-4 text-right font-bold text-[#3B82F6]">{r.diemTB}</td>
-                    <td className="py-3 px-4 text-right">{r.suViec}</td>
-                    <td className="py-3 px-4 text-right text-amber-700">{r.taiPham}</td>
-                    <td className="py-3 px-4 text-right text-[#16A34A] font-semibold">{r.tichCuc}</td>
-                  </tr>
-                ))}
+            <tbody className="divide-y divide-slate-100">
+              {classStats.map((r) => (
+                <tr key={r.cls.id} className="hover:bg-slate-50/70">
+                  <td className="py-3 px-4 font-bold text-[#172B4D]">Lớp {r.cls.code}</td>
+                  <td className="py-3 px-4 text-xs text-slate-600">
+                    {r.cls.educationLevel} · Khối {r.cls.gradeNumber}
+                  </td>
+                  <td className="py-3 px-4 text-xs text-slate-600">{r.cls.homeroomTeacherName}</td>
+                  <td className="py-3 px-4 text-center tabular-nums">{r.studentCount}</td>
+                  <td className="py-3 px-4 text-center font-extrabold text-[#172B4D] tabular-nums">
+                    {r.avgScore}
+                  </td>
+                  <td className="py-3 px-4 text-center tabular-nums">{r.violations}</td>
+                  <td className="py-3 px-4 text-center font-bold text-[#EF4444] tabular-nums">
+                    {r.severeCount}
+                  </td>
+                  <td className="py-3 px-4 text-right font-bold text-[#EF4444] tabular-nums">
+                    -{r.totalDeducted}đ
+                  </td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>

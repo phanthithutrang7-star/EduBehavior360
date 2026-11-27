@@ -406,11 +406,12 @@ export const ToastStack: React.FC<{
   </div>
 );
 
-export const FieldLabel: React.FC<{ children: React.ReactNode; required?: boolean }> = ({
-  children,
-  required,
-}) => (
-  <label className="block text-xs font-semibold text-[#172B4D] mb-1.5">
+export const FieldLabel: React.FC<{
+  children: React.ReactNode;
+  required?: boolean;
+  className?: string;
+}> = ({ children, required, className = '' }) => (
+  <label className={`block text-xs font-semibold text-[#172B4D] mb-1.5 ${className}`}>
     {children}
     {required && <span className="text-[#EF4444] ml-0.5">*</span>}
   </label>

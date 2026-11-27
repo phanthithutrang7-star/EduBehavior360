@@ -1,36 +1,34 @@
 import React from 'react';
-import { ErrorBoundary } from './components/ErrorBoundary';
 import { AppProvider, useApp } from './context/AppContext';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { Layout } from './components/Layout';
 import { QuickEntryModal } from './components/QuickEntryModal';
 import { ViolationDetailDrawer } from './components/ViolationDetailDrawer';
+import { FirstLoginPasswordModal } from './components/FirstLoginPasswordModal';
 import { LoginPage } from './pages/LoginPage';
 import { DashboardPage } from './pages/DashboardPage';
-import { ViolationsPage } from './pages/ViolationsPage';
 import { StudentsPage } from './pages/StudentsPage';
 import { StudentProfilePage } from './pages/StudentProfilePage';
 import { ClassesPage } from './pages/ClassesPage';
 import { ViolationCodesPage } from './pages/ViolationCodesPage';
+import { ViolationsPage } from './pages/ViolationsPage';
 import { ScoresPage } from './pages/ScoresPage';
 import { AlertsPage } from './pages/AlertsPage';
 import { InterventionsPage } from './pages/InterventionsPage';
-import { PositivePage } from './pages/PositivePage';
 import { NotificationsPage } from './pages/NotificationsPage';
 import { ReportsPage } from './pages/ReportsPage';
 import { AiAssistantPage } from './pages/AiAssistantPage';
-import { ParentPortalPage } from './pages/ParentPortalPage';
 import { AdminPage } from './pages/AdminPage';
+import { ParentPortalPage } from './pages/ParentPortalPage';
 
-const AppRouter: React.FC = () => {
+const AppContent: React.FC = () => {
   const { authReady, activeUser, currentPage } = useApp();
 
   if (!authReady) {
     return (
-      <div className="min-h-screen bg-[#F6F8FC] flex items-center justify-center">
+      <div className="min-h-screen bg-[#F2F6FC] flex items-center justify-center p-6">
         <div className="text-center space-y-3">
-          <div className="w-11 h-11 rounded-xl bg-[#172B4D] text-white font-extrabold text-sm flex items-center justify-center mx-auto">
-            EB
-          </div>
+          <div className="w-10 h-10 rounded-xl bg-[#172B4D] mx-auto animate-pulse" />
           <p className="text-sm font-semibold text-[#172B4D]">Đang khởi tạo EduBehavior 360...</p>
         </div>
       </div>
@@ -44,17 +42,11 @@ const AppRouter: React.FC = () => {
   const renderPage = () => {
     switch (currentPage) {
       case 'dashboard':
-        return activeUser.role === 'PARENT' ? <ParentPortalPage /> : <DashboardPage />;
-      case 'parent-portal':
-        return <ParentPortalPage />;
+        return <DashboardPage />;
       case 'violations':
         return <ViolationsPage />;
       case 'verification':
-        return <ViolationsPage verificationOnly />;
-      case 'alerts':
-        return <AlertsPage />;
-      case 'positive':
-        return <PositivePage />;
+        return <ViolationsPage verificationMode />;
       case 'students':
         return <StudentsPage />;
       case 'student-profile':
@@ -67,8 +59,10 @@ const AppRouter: React.FC = () => {
         return <ViolationCodesPage />;
       case 'scores':
         return <ScoresPage />;
+      case 'alerts':
+        return <AlertsPage />;
       case 'interventions':
-        return <InterventionsPage initialTab="SUPPORT_PLAN" />;
+        return <InterventionsPage />;
       case 'commitments':
         return <InterventionsPage initialTab="COMMITMENTS" />;
       case 'notifications':
@@ -83,10 +77,12 @@ const AppRouter: React.FC = () => {
         return <AdminPage section="users" />;
       case 'school-years':
         return <AdminPage section="school-years" />;
-      case 'settings':
-        return <AdminPage section="settings" />;
       case 'audit-logs':
         return <AdminPage section="audit-logs" />;
+      case 'settings':
+        return <AdminPage section="settings" />;
+      case 'parent-portal':
+        return <ParentPortalPage />;
       default:
         return <DashboardPage />;
     }
@@ -97,6 +93,7 @@ const AppRouter: React.FC = () => {
       {renderPage()}
       <QuickEntryModal />
       <ViolationDetailDrawer />
+      <FirstLoginPasswordModal />
     </Layout>
   );
 };
@@ -105,7 +102,7 @@ export default function App() {
   return (
     <ErrorBoundary>
       <AppProvider>
-        <AppRouter />
+        <AppContent />
       </AppProvider>
     </ErrorBoundary>
   );

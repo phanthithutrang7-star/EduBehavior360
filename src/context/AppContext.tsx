@@ -28,11 +28,10 @@ import {
   ClassRoom,
   CommitmentItem,
   InterventionItem,
+  LEVEL_DEDUCTION_POINTS,
   NotificationItem,
   PageRoute,
-  PositiveRecord,
   SchoolYear,
-  ScoreAdjustment,
   Student,
   SystemSetting,
   Teacher,
@@ -42,6 +41,8 @@ import {
   ViolationRecord,
   clampText,
   getCurrentMonthKey,
+  getEducationLevelFromGrade,
+  renderParentMessageTemplate,
   sanitizeId,
 } from '../types';
 import {
@@ -52,9 +53,7 @@ import {
   DEMO_COMMITMENTS,
   DEMO_INTERVENTIONS,
   DEMO_NOTIFICATIONS,
-  DEMO_POSITIVE_RECORDS,
   DEMO_SCHOOL_YEARS,
-  DEMO_SCORE_ADJUSTMENTS,
   DEMO_STUDENTS,
   DEMO_TEACHERS,
   DEMO_USERS,
@@ -69,7 +68,10 @@ export interface ActiveUser {
   email: string;
   role: UserRole;
   homeroomClassId?: string;
+  assignedClassIds?: string[];
+  subject?: string;
   studentIds?: string[];
+  mustChangePassword?: boolean;
   isFirebaseAuth: boolean;
   isDemoSession: boolean;
 }
@@ -77,11 +79,10 @@ export interface ActiveUser {
 export interface StudentMetrics {
   student: Student;
   currentScore: number;
+  scoreDelta: number;
   deductedThisMonth: number;
-  adjustedThisMonth: number;
   violationCountMonth: number;
   repeatCountMonth: number;
-  positiveCountMonth: number;
   openAlertsCount: number;
   needsAttention: boolean;
   attentionReason: string;
@@ -111,7 +112,7 @@ interface AppContextValue {
   signOutAll: () => Promise<void>;
   seedDemoDataToFirestore: () => Promise<void>;
 
-  // Data Collections (RBAC-scoped getters)
+  // Data Collections
   users: UserAccount[];
   schoolYears: SchoolYear[];
   classes: ClassRoom[];
@@ -119,12 +120,10 @@ interface AppContextValue {
   students: Student[];
   violationCodes: ViolationCode[];
   violationRecords: ViolationRecord[];
-  scoreAdjustments: ScoreAdjustment[];
   alerts: AlertItem[];
   notifications: NotificationItem[];
   interventions: InterventionItem[];
   commitments: CommitmentItem[];
-  positiveRecords: PositiveRecord[];
   auditLogs: AuditLogItem[];
   settings: SystemSetting;
 
@@ -135,10 +134,17 @@ interface AppContextValue {
   visibleAlerts: AlertItem[];
   visibleInterventions: InterventionItem[];
   visibleCommitments: CommitmentItem[];
-  visiblePositive: PositiveRecord[];
   visibleNotifications: NotificationItem[];
   studentMetricsMap: Record<string, StudentMetrics>;
   unreadNotificationsCount: number;
+
+  // Helpers
+  getMonthlyCodeCount: (studentId: string, violationCodeId: string, monthKey?: string) => number;
+  checkDuplicateViolations: (
+    studentIds: string[],
+    violationCodeId: string,
+    occurredAt: string,
+  ) => { studentId: string; studentName: string; existingAt: string; recordCode: string }[];
 
   // Mutations
   addToast: (type: ToastItem['type'], message: string) => void;
@@ -147,9 +153,12 @@ interface AppContextValue {
     violationCodeId: string;
     occurredAt: string;
     location: string;
-    description: string;
-    evidenceNote: string;
-    note: string;
+    description?: string;
+    evidenceNote?: string;
+    note?: string;
+    parentMessageOverride?: string;
+    sendParentNotification?: boolean;
+    allowDuplicate?: boolean;
   }) => Promise<{ created: number; skippedDuplicates: number }>;
   updateViolationStatus: (
     recordId: string,
@@ -167,21 +176,16 @@ interface AppContextValue {
   saveClassRoom: (cls: Omit<ClassRoom, 'id'> & { id?: string }) => Promise<void>;
   saveTeacher: (tch: Omit<Teacher, 'id'> & { id?: string }) => Promise<void>;
   saveUserAccount: (usr: Omit<UserAccount, 'id'> & { id?: string }) => Promise<void>;
+  resetUserPassword: (userId: string) => Promise<void>;
+  completeFirstLoginPasswordChange: () => Promise<void>;
   saveSchoolYear: (sy: Omit<SchoolYear, 'id'> & { id?: string }) => Promise<void>;
   saveViolationCode: (vc: Omit<ViolationCode, 'id'> & { id?: string }) => Promise<void>;
   bulkImportViolationCodes: (rows: Omit<ViolationCode, 'id'>[]) => Promise<number>;
-  createScoreAdjustment: (payload: {
-    studentId: string;
-    delta: number;
-    reason: string;
-    monthKey?: string;
-  }) => Promise<void>;
   resetMonthlyScores: (reason: string) => Promise<void>;
   updateAlertStatus: (alertId: string, status: AlertItem['status'], note?: string) => Promise<void>;
   saveIntervention: (item: Omit<InterventionItem, 'id'> & { id?: string }) => Promise<void>;
   saveCommitment: (item: Omit<CommitmentItem, 'id'> & { id?: string }) => Promise<void>;
   confirmCommitmentByParent: (commitId: string, comment: string) => Promise<void>;
-  createPositiveRecord: (item: Omit<PositiveRecord, 'id'>) => Promise<void>;
   createNotification: (item: Omit<NotificationItem, 'id'>) => Promise<void>;
   markNotificationRead: (notifId: string, parentReply?: string) => Promise<void>;
   updateSystemSettings: (next: Partial<SystemSetting>, reason: string) => Promise<void>;
@@ -192,7 +196,12 @@ const AppContext = createContext<AppContextValue | null>(null);
 function normalizeTs(val: unknown): string {
   if (!val) return new Date().toISOString();
   if (typeof val === 'string') return val;
-  if (typeof val === 'object' && val !== null && 'toDate' in val && typeof (val as { toDate: () => Date }).toDate === 'function') {
+  if (
+    typeof val === 'object' &&
+    val !== null &&
+    'toDate' in val &&
+    typeof (val as { toDate: () => Date }).toDate === 'function'
+  ) {
     return (val as { toDate: () => Date }).toDate().toISOString();
   }
   return new Date().toISOString();
@@ -201,6 +210,14 @@ function normalizeTs(val: unknown): string {
 function makeId(prefix: string): string {
   return sanitizeId(`${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`);
 }
+
+const ROLE_DISPLAY_NAMES: Record<UserRole, string> = {
+  ADMIN: 'Quản trị viên (Admin)',
+  BGH: 'Ban Giám Hiệu (BGH)',
+  GVCN: 'Giáo viên Chủ nhiệm',
+  GVBM: 'Giáo viên Bộ môn',
+  PARENT: 'Phụ huynh',
+};
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [authReady, setAuthReady] = useState(false);
@@ -218,7 +235,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [globalSearch, setGlobalSearch] = useState('');
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
-  // Application state collections (seeded with demo data for immediate preview or synced live from Firestore)
   const [users, setUsers] = useState<UserAccount[]>(DEMO_USERS);
   const [schoolYears, setSchoolYears] = useState<SchoolYear[]>(DEMO_SCHOOL_YEARS);
   const [classes, setClasses] = useState<ClassRoom[]>(DEMO_CLASSES);
@@ -226,12 +242,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [students, setStudents] = useState<Student[]>(DEMO_STUDENTS);
   const [violationCodes, setViolationCodes] = useState<ViolationCode[]>(DEMO_VIOLATION_CODES);
   const [violationRecords, setViolationRecords] = useState<ViolationRecord[]>(DEMO_VIOLATION_RECORDS);
-  const [scoreAdjustments, setScoreAdjustments] = useState<ScoreAdjustment[]>(DEMO_SCORE_ADJUSTMENTS);
   const [alerts, setAlerts] = useState<AlertItem[]>(DEMO_ALERTS);
   const [notifications, setNotifications] = useState<NotificationItem[]>(DEMO_NOTIFICATIONS);
   const [interventions, setInterventions] = useState<InterventionItem[]>(DEMO_INTERVENTIONS);
   const [commitments, setCommitments] = useState<CommitmentItem[]>(DEMO_COMMITMENTS);
-  const [positiveRecords, setPositiveRecords] = useState<PositiveRecord[]>(DEMO_POSITIVE_RECORDS);
   const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>(DEMO_AUDIT_LOGS);
   const [settings, setSettings] = useState<SystemSetting>(DEFAULT_SYSTEM_SETTINGS);
 
@@ -243,7 +257,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }, 4200);
   };
 
-  // Boot check: test Firestore connectivity
   useEffect(() => {
     testConnection().then((ok) => setFirestoreConnected(ok));
   }, []);
@@ -263,7 +276,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       let resolvedRole: UserRole = isBootstrap ? 'ADMIN' : 'PARENT';
       let homeroomClassId: string | undefined;
+      let assignedClassIds: string[] | undefined;
+      let subject: string | undefined;
       let studentIds: string[] | undefined;
+      let mustChangePassword = false;
 
       try {
         const userSnap = await getDoc(doc(db, 'users', fbUser.uid));
@@ -271,15 +287,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           const data = userSnap.data();
           resolvedRole = (data.role as UserRole) || resolvedRole;
           homeroomClassId = data.homeroomClassId;
+          assignedClassIds = data.assignedClassIds;
+          subject = data.subject;
           studentIds = data.studentIds;
+          mustChangePassword = Boolean(data.mustChangePassword);
         } else {
-          // Ensure profile doc exists in Firestore
           await setDoc(doc(db, 'users', fbUser.uid), {
             uid: fbUser.uid,
             displayName: clampText(fbUser.displayName || fbUser.email || 'Người dùng', 120),
             email: clampText(fbUser.email || '', 160),
             role: resolvedRole,
             status: 'ACTIVE',
+            mustChangePassword: false,
             isDemo: false,
             createdAt: serverTimestamp(),
             createdBy: fbUser.uid,
@@ -297,7 +316,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         email: fbUser.email || '',
         role: resolvedRole,
         homeroomClassId,
+        assignedClassIds,
+        subject,
         studentIds,
+        mustChangePassword,
         isFirebaseAuth: true,
         isDemoSession: false,
       });
@@ -332,7 +354,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         qRef,
         (snap) => {
           if (snap.empty) {
-            // Keep demo preview visible until Admin seeds real data or creates first item
             setter((prev) => (prev.some((x) => !(x as { isDemo?: boolean }).isDemo) ? [] : fallbackDemo));
           } else {
             const list = snap.docs.map((d) => {
@@ -376,7 +397,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       if (activeUser.role === 'GVBM') {
         if (colName === 'violationRecords') return query(col, where('reporterId', '==', uid));
-        if (colName === 'positiveRecords') return query(col, where('recorderId', '==', uid));
         if (colName === 'notifications') return query(col, where('recipientId', '==', uid));
         return query(col, where('createdBy', '==', uid));
       }
@@ -388,12 +408,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     listenCollection<ClassRoom>('classes', byScope('classes'), setClasses, DEMO_CLASSES);
     listenCollection<Student>('students', byScope('students'), setStudents, DEMO_STUDENTS);
     listenCollection<ViolationRecord>('violationRecords', byScope('violationRecords'), setViolationRecords, DEMO_VIOLATION_RECORDS);
-    listenCollection<ScoreAdjustment>('scoreAdjustments', byScope('scoreAdjustments'), setScoreAdjustments, DEMO_SCORE_ADJUSTMENTS);
     listenCollection<AlertItem>('alerts', byScope('alerts'), setAlerts, DEMO_ALERTS);
     listenCollection<NotificationItem>('notifications', byScope('notifications'), setNotifications, DEMO_NOTIFICATIONS);
     listenCollection<InterventionItem>('interventions', byScope('interventions'), setInterventions, DEMO_INTERVENTIONS);
     listenCollection<CommitmentItem>('commitments', byScope('commitments'), setCommitments, DEMO_COMMITMENTS);
-    listenCollection<PositiveRecord>('positiveRecords', byScope('positiveRecords'), setPositiveRecords, DEMO_POSITIVE_RECORDS);
 
     if (isBootstrap) {
       listenCollection<Teacher>('teachers', collection(db, 'teachers'), setTeachers, DEMO_TEACHERS);
@@ -418,7 +436,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, [firebaseUser, activeUser?.isFirebaseAuth, activeUser?.role]);
 
-  // Write helper (persists to Firestore when authenticated, and updates local state)
   const canPersistToFirestore = Boolean(firebaseUser && activeUser?.isFirebaseAuth);
 
   const persistDoc = async (colName: string, docId: string, payload: Record<string, unknown>, isCreate = true) => {
@@ -504,7 +521,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  // Seed demo data into real Firestore for Admin
   const seedDemoDataToFirestore = async () => {
     if (!firebaseUser) {
       addToast('error', 'Vui lòng đăng nhập bằng tài khoản Google Quản trị để khởi tạo dữ liệu vào Firestore.');
@@ -545,10 +561,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const { id, timeline: _tl, ...rest } = vr;
         batch.set(doc(db, 'violationRecords', id), { ...rest, ...baseMeta });
       });
-      DEMO_SCORE_ADJUSTMENTS.forEach((adj) => {
-        const { id, ...rest } = adj;
-        batch.set(doc(db, 'scoreAdjustments', id), { ...rest, ...baseMeta });
-      });
       DEMO_ALERTS.forEach((a) => {
         const { id, ...rest } = a;
         batch.set(doc(db, 'alerts', id), { ...rest, ...baseMeta });
@@ -564,10 +576,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       DEMO_COMMITMENTS.forEach((cm) => {
         const { id, ...rest } = cm;
         batch.set(doc(db, 'commitments', id), { ...rest, ...baseMeta });
-      });
-      DEMO_POSITIVE_RECORDS.forEach((p) => {
-        const { id, ...rest } = p;
-        batch.set(doc(db, 'positiveRecords', id), { ...rest, ...baseMeta });
       });
       batch.set(doc(db, 'systemSettings', 'default'), {
         monthlyBaseScore: DEFAULT_SYSTEM_SETTINGS.monthlyBaseScore,
@@ -590,17 +598,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         action: 'SEED_DEMO_DATA',
         objectType: 'system',
         objectId: 'firestore-seed',
-        objectLabel: 'Khởi tạo dữ liệu mẫu EduBehavior 360',
+        objectLabel: 'Khởi tạo dữ liệu mẫu THCS & THPT EduBehavior 360',
         afterSummary: 'Đã đồng bộ dữ liệu mẫu có gắn nhãn Demo lên Cloud Firestore',
         reason: 'Khởi tạo hệ thống ban đầu',
       });
-      addToast('success', 'Đã đồng bộ toàn bộ dữ liệu mẫu (có đánh dấu Demo) lên Cloud Firestore!');
+      addToast('success', 'Đã đồng bộ toàn bộ dữ liệu mẫu THCS & THPT lên Cloud Firestore!');
     } catch (error) {
       handleFirestoreError(error, OperationType.WRITE, 'batch-seed');
     }
   };
 
-  // Auth actions
   const signInGoogle = async () => {
     try {
       await loginWithGoogle();
@@ -611,46 +618,51 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
+  const getDemoUserByRole = (role: UserRole): UserAccount => {
+    return (
+      users.find((u) => u.role === role) ||
+      DEMO_USERS.find((u) => u.role === role) ||
+      DEMO_USERS[0]
+    );
+  };
+
   const enterDemoRole = (role: UserRole) => {
-    const presetMap: Record<UserRole, UserAccount> = {
-      ADMIN: DEMO_USERS[0],
-      GVCN: DEMO_USERS[1],
-      GVBM: DEMO_USERS[3],
-      PARENT: DEMO_USERS[4],
-    };
-    const u = presetMap[role];
+    const u = getDemoUserByRole(role);
     setActiveUser({
       uid: u.uid,
       displayName: u.displayName,
       email: u.email,
       role: u.role,
       homeroomClassId: u.homeroomClassId,
+      assignedClassIds: u.assignedClassIds,
+      subject: u.subject,
       studentIds: u.studentIds,
+      mustChangePassword: Boolean(u.mustChangePassword),
       isFirebaseAuth: false,
       isDemoSession: true,
     });
     setCurrentPage(role === 'PARENT' ? 'parent-portal' : 'dashboard');
-    addToast('info', `Đang trải nghiệm chế độ Demo với vai trò ${role === 'ADMIN' ? 'Quản trị (BGH)' : role === 'GVCN' ? 'Giáo viên Chủ nhiệm' : role === 'GVBM' ? 'Giáo viên Bộ môn' : 'Phụ huynh'}.`);
+    addToast('info', `Đang trải nghiệm vai trò ${ROLE_DISPLAY_NAMES[role]}.`);
   };
 
   const switchPreviewRole = (role: UserRole) => {
-    const presetMap: Record<UserRole, UserAccount> = {
-      ADMIN: DEMO_USERS[0],
-      GVCN: DEMO_USERS[1],
-      GVBM: DEMO_USERS[3],
-      PARENT: DEMO_USERS[4],
-    };
-    const u = presetMap[role];
-    setActiveUser((prev) => ({
-      uid: prev?.isFirebaseAuth && role === 'ADMIN' ? prev.uid : u.uid,
-      displayName: prev?.isFirebaseAuth && role === 'ADMIN' ? prev.displayName : u.displayName,
-      email: prev?.isFirebaseAuth && role === 'ADMIN' ? prev.email : u.email,
-      role,
-      homeroomClassId: u.homeroomClassId,
-      studentIds: u.studentIds,
-      isFirebaseAuth: Boolean(prev?.isFirebaseAuth && role === 'ADMIN'),
-      isDemoSession: !(prev?.isFirebaseAuth && role === 'ADMIN'),
-    }));
+    const u = getDemoUserByRole(role);
+    setActiveUser((prev) => {
+      const keepFirebase = Boolean(prev?.isFirebaseAuth && role === 'ADMIN');
+      return {
+        uid: keepFirebase ? prev!.uid : u.uid,
+        displayName: keepFirebase ? prev!.displayName : u.displayName,
+        email: keepFirebase ? prev!.email : u.email,
+        role,
+        homeroomClassId: u.homeroomClassId,
+        assignedClassIds: u.assignedClassIds,
+        subject: u.subject,
+        studentIds: u.studentIds,
+        mustChangePassword: Boolean(u.mustChangePassword),
+        isFirebaseAuth: keepFirebase,
+        isDemoSession: !keepFirebase,
+      };
+    });
     setCurrentPage(role === 'PARENT' ? 'parent-portal' : 'dashboard');
   };
 
@@ -672,121 +684,140 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  // Compute live score metrics per student
+  // Strict monthly civilization score calculation:
+  // Starts at 100 each month, ONLY deductions (no positive points), floor at 0.
   const currentMonthKey = getCurrentMonthKey();
 
   const studentMetricsMap = useMemo<Record<string, StudentMetrics>>(() => {
     const map: Record<string, StudentMetrics> = {};
+    const baseScore = 100;
     students.forEach((stu) => {
       const stuRecordsMonth = violationRecords.filter(
         (v) => v.studentId === stu.id && v.monthKey === currentMonthKey && v.status !== 'CANCELLED',
       );
       const deducted = stuRecordsMonth.reduce((sum, v) => sum + (v.pointsDeducted > 0 ? v.pointsDeducted : 0), 0);
-      const adjusted = scoreAdjustments
-        .filter((a) => a.studentId === stu.id && a.monthKey === currentMonthKey)
-        .reduce((sum, a) => sum + a.delta, 0);
-      const currentScore = Math.max(0, Math.min(100, settings.monthlyBaseScore - deducted + adjusted));
+      const currentScore = Math.max(0, baseScore - deducted);
+      const scoreDelta = currentScore - stu.previousMonthScore;
       const repeatCountMonth = stuRecordsMonth.filter((v) => v.isRepeat).length;
-      const positiveCountMonth = positiveRecords.filter(
-        (p) => p.studentId === stu.id && p.monthKey === currentMonthKey,
-      ).length;
       const openAlertsCount = alerts.filter((a) => a.studentId === stu.id && a.status !== 'RESOLVED').length;
 
       const reasons: string[] = [];
-      if (currentScore < settings.warningThreshold) reasons.push(`Điểm tháng (${currentScore}) dưới ngưỡng ${settings.warningThreshold}`);
-      else if (currentScore < settings.adjustThreshold) reasons.push(`Điểm tháng (${currentScore}) ở vùng cần lưu ý`);
-      if (repeatCountMonth > 0) reasons.push(`Có ${repeatCountMonth} hành vi tái phạm`);
-      if (stuRecordsMonth.some((v) => v.level >= 3)) reasons.push('Có sự việc cấp độ 3–4 cần đồng hành');
+      if (currentScore < settings.warningThreshold) {
+        reasons.push(`Điểm văn minh (${currentScore}) dưới ngưỡng ${settings.warningThreshold}`);
+      } else if (currentScore < settings.adjustThreshold) {
+        reasons.push(`Điểm văn minh (${currentScore}) cần lưu ý`);
+      }
+      if (repeatCountMonth > 0) reasons.push(`Tái phạm ${repeatCountMonth} lượt trong tháng`);
+      if (stuRecordsMonth.some((v) => v.level >= 3)) reasons.push('Có vi phạm cấp 3–4');
 
       map[stu.id] = {
         student: stu,
         currentScore,
+        scoreDelta,
         deductedThisMonth: deducted,
-        adjustedThisMonth: adjusted,
         violationCountMonth: stuRecordsMonth.length,
         repeatCountMonth,
-        positiveCountMonth,
         openAlertsCount,
         needsAttention: reasons.length > 0,
         attentionReason: reasons.join(' · ') || 'Ổn định',
       };
     });
     return map;
-  }, [students, violationRecords, scoreAdjustments, positiveRecords, alerts, settings, currentMonthKey]);
+  }, [students, violationRecords, alerts, settings, currentMonthKey]);
 
-  // Strict RBAC visibility selectors
+  // Strict 5-Role RBAC visibility selectors
+  const visibleClasses = useMemo(() => {
+    if (!activeUser) return [];
+    if (activeUser.role === 'ADMIN' || activeUser.role === 'BGH') return classes;
+    if (activeUser.role === 'GVCN') {
+      return classes.filter(
+        (c) => c.id === activeUser.homeroomClassId || c.homeroomTeacherId === activeUser.uid,
+      );
+    }
+    if (activeUser.role === 'GVBM') {
+      const assigned = activeUser.assignedClassIds;
+      if (assigned && assigned.length > 0) {
+        return classes.filter((c) => assigned.includes(c.id));
+      }
+      return classes;
+    }
+    const parentClassIds = new Set(
+      students
+        .filter((s) => s.parentUserId === activeUser.uid || (activeUser.studentIds ?? []).includes(s.id))
+        .map((s) => s.classId),
+    );
+    return classes.filter((c) => parentClassIds.has(c.id));
+  }, [activeUser, classes, students]);
+
+  const visibleClassIdSet = useMemo(() => new Set(visibleClasses.map((c) => c.id)), [visibleClasses]);
+
   const visibleStudents = useMemo(() => {
     if (!activeUser) return [];
-    if (activeUser.role === 'ADMIN' || activeUser.role === 'GVBM') return students;
+    if (activeUser.role === 'ADMIN' || activeUser.role === 'BGH') return students;
     if (activeUser.role === 'GVCN') {
       return students.filter(
         (s) => s.classId === activeUser.homeroomClassId || s.homeroomTeacherId === activeUser.uid,
       );
     }
+    if (activeUser.role === 'GVBM') {
+      return students.filter((s) => visibleClassIdSet.has(s.classId));
+    }
     // PARENT strictly sees ONLY their own linked children
     return students.filter(
       (s) => s.parentUserId === activeUser.uid || (activeUser.studentIds ?? []).includes(s.id),
     );
-  }, [activeUser, students]);
+  }, [activeUser, students, visibleClassIdSet]);
 
   const visibleStudentIdSet = useMemo(() => new Set(visibleStudents.map((s) => s.id)), [visibleStudents]);
 
-  const visibleClasses = useMemo(() => {
-    if (!activeUser) return [];
-    if (activeUser.role === 'ADMIN' || activeUser.role === 'GVBM') return classes;
-    if (activeUser.role === 'GVCN') {
-      return classes.filter((c) => c.id === activeUser.homeroomClassId || c.homeroomTeacherId === activeUser.uid);
-    }
-    const parentClassIds = new Set(visibleStudents.map((s) => s.classId));
-    return classes.filter((c) => parentClassIds.has(c.id));
-  }, [activeUser, classes, visibleStudents]);
-
   const visibleViolations = useMemo(() => {
     if (!activeUser) return [];
-    if (activeUser.role === 'ADMIN') return violationRecords;
-    if (activeUser.role === 'GVBM') {
-      return violationRecords.filter((v) => v.reporterId === activeUser.uid);
-    }
+    if (activeUser.role === 'ADMIN' || activeUser.role === 'BGH') return violationRecords;
     if (activeUser.role === 'GVCN') {
+      // GVCN sees ALL violations recorded by ALL teachers for students in their homeroom class
       return violationRecords.filter(
-        (v) => v.classId === activeUser.homeroomClassId || v.homeroomTeacherId === activeUser.uid || v.reporterId === activeUser.uid,
+        (v) =>
+          visibleStudentIdSet.has(v.studentId) ||
+          v.classId === activeUser.homeroomClassId ||
+          v.homeroomTeacherId === activeUser.uid,
+      );
+    }
+    if (activeUser.role === 'GVBM') {
+      return violationRecords.filter(
+        (v) => v.reporterId === activeUser.uid || visibleClassIdSet.has(v.classId),
       );
     }
     return violationRecords.filter((v) => visibleStudentIdSet.has(v.studentId));
-  }, [activeUser, violationRecords, visibleStudentIdSet]);
+  }, [activeUser, violationRecords, visibleStudentIdSet, visibleClassIdSet]);
 
   const visibleAlerts = useMemo(() => {
     if (!activeUser) return [];
-    if (activeUser.role === 'ADMIN') return alerts;
-    if (activeUser.role === 'GVCN') return alerts.filter((a) => visibleStudentIdSet.has(a.studentId));
-    if (activeUser.role === 'PARENT') return alerts.filter((a) => visibleStudentIdSet.has(a.studentId));
+    if (activeUser.role === 'ADMIN' || activeUser.role === 'BGH') return alerts;
+    if (activeUser.role === 'GVCN' || activeUser.role === 'PARENT') {
+      return alerts.filter((a) => visibleStudentIdSet.has(a.studentId));
+    }
     return [];
   }, [activeUser, alerts, visibleStudentIdSet]);
 
   const visibleInterventions = useMemo(() => {
     if (!activeUser) return [];
-    if (activeUser.role === 'ADMIN') return interventions;
+    if (activeUser.role === 'ADMIN' || activeUser.role === 'BGH') return interventions;
     return interventions.filter((i) => visibleStudentIdSet.has(i.studentId));
   }, [activeUser, interventions, visibleStudentIdSet]);
 
   const visibleCommitments = useMemo(() => {
     if (!activeUser) return [];
-    if (activeUser.role === 'ADMIN') return commitments;
+    if (activeUser.role === 'ADMIN' || activeUser.role === 'BGH') return commitments;
     return commitments.filter((c) => visibleStudentIdSet.has(c.studentId));
   }, [activeUser, commitments, visibleStudentIdSet]);
 
-  const visiblePositive = useMemo(() => {
-    if (!activeUser) return [];
-    if (activeUser.role === 'ADMIN') return positiveRecords;
-    if (activeUser.role === 'GVBM') return positiveRecords.filter((p) => p.recorderId === activeUser.uid);
-    return positiveRecords.filter((p) => visibleStudentIdSet.has(p.studentId));
-  }, [activeUser, positiveRecords, visibleStudentIdSet]);
-
   const visibleNotifications = useMemo(() => {
     if (!activeUser) return [];
-    if (activeUser.role === 'ADMIN') return notifications;
+    if (activeUser.role === 'ADMIN' || activeUser.role === 'BGH') return notifications;
     return notifications.filter(
-      (n) => n.recipientId === activeUser.uid || (n.studentId && visibleStudentIdSet.has(n.studentId) && n.recipientRole === activeUser.role),
+      (n) =>
+        n.recipientId === activeUser.uid ||
+        (n.studentId && visibleStudentIdSet.has(n.studentId) && n.recipientRole === activeUser.role),
     );
   }, [activeUser, notifications, visibleStudentIdSet]);
 
@@ -795,16 +826,66 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [visibleNotifications],
   );
 
+  // Count how many times student violated same code in a given month
+  const getMonthlyCodeCount = (
+    studentId: string,
+    violationCodeId: string,
+    monthKey = currentMonthKey,
+  ): number => {
+    return violationRecords.filter(
+      (v) =>
+        v.studentId === studentId &&
+        v.violationCodeId === violationCodeId &&
+        v.monthKey === monthKey &&
+        v.status !== 'CANCELLED',
+    ).length;
+  };
+
+  // Detect duplicate violation warnings (same student + same code on the same calendar day / within 12 hours)
+  const checkDuplicateViolations: AppContextValue['checkDuplicateViolations'] = (
+    studentIds,
+    violationCodeId,
+    occurredAt,
+  ) => {
+    const targetDay = occurredAt.slice(0, 10);
+    const targetMs = new Date(occurredAt).getTime();
+    const duplicates: { studentId: string; studentName: string; existingAt: string; recordCode: string }[] = [];
+
+    studentIds.forEach((sid) => {
+      const found = violationRecords.find(
+        (v) =>
+          v.studentId === sid &&
+          v.violationCodeId === violationCodeId &&
+          v.status !== 'CANCELLED' &&
+          (v.occurredAt.slice(0, 10) === targetDay ||
+            Math.abs(new Date(v.occurredAt).getTime() - targetMs) < 12 * 3600 * 1000),
+      );
+      if (found) {
+        duplicates.push({
+          studentId: sid,
+          studentName: found.studentName,
+          existingAt: found.occurredAt,
+          recordCode: found.recordCode,
+        });
+      }
+    });
+    return duplicates;
+  };
+
   // =========================================================================
   // MUTATIONS WITH FULL BUSINESS LOGIC & AUDIT LOGGING
   // =========================================================================
   const createViolationRecords: AppContextValue['createViolationRecords'] = async (payload) => {
     const vc = violationCodes.find((c) => c.id === payload.violationCodeId);
-    if (!vc) throw new Error('Không tìm thấy mã hành vi.');
+    if (!vc) throw new Error('Không tìm thấy mã lỗi vi phạm.');
     const reporterId = activeUser?.uid ?? 'demo-gvbm-1';
     const reporterName = activeUser?.displayName ?? 'Giáo viên';
+    const reporterSubject =
+      activeUser?.subject ||
+      teachers.find((t) => t.userId === reporterId)?.subject ||
+      'Giáo dục';
     const monthKey = payload.occurredAt.slice(0, 7) || currentMonthKey;
-    const points = vc.points >= 0 ? vc.points : 0;
+    const points = vc.points >= 0 ? vc.points : LEVEL_DEDUCTION_POINTS[vc.level];
 
     let created = 0;
     let skippedDuplicates = 0;
@@ -813,35 +894,80 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const stu = students.find((s) => s.id === sid);
       if (!stu) continue;
 
-      // Duplicate submission guard (within 3 minutes for same student & violation code)
       const occTime = new Date(payload.occurredAt).getTime();
-      const duplicate = violationRecords.some(
-        (v) =>
-          v.studentId === sid &&
-          v.violationCodeId === vc.id &&
-          v.status !== 'CANCELLED' &&
-          Math.abs(new Date(v.occurredAt).getTime() - occTime) < 3 * 60 * 1000,
-      );
-      if (duplicate) {
-        skippedDuplicates += 1;
-        continue;
+      if (!payload.allowDuplicate) {
+        const strictDuplicate = violationRecords.some(
+          (v) =>
+            v.studentId === sid &&
+            v.violationCodeId === vc.id &&
+            v.status !== 'CANCELLED' &&
+            Math.abs(new Date(v.occurredAt).getTime() - occTime) < 3 * 60 * 1000,
+        );
+        if (strictDuplicate) {
+          skippedDuplicates += 1;
+          continue;
+        }
       }
 
-      // Repeat detection within repeatWindowDays
-      const windowMs = (vc.repeatWindowDays || settings.repeatWindowDays) * 86400000;
-      const priorSame = violationRecords.filter(
+      // Count monthly occurrences of the same violation code
+      const priorSameMonth = violationRecords.filter(
         (v) =>
           v.studentId === sid &&
           v.violationCodeId === vc.id &&
-          v.status !== 'CANCELLED' &&
-          occTime - new Date(v.occurredAt).getTime() <= windowMs,
+          v.monthKey === monthKey &&
+          v.status !== 'CANCELLED',
       );
-      const repeatCount = priorSame.length + 1;
-      const isRepeat = repeatCount >= (vc.repeatThreshold || settings.repeatThresholdCount);
+      const repeatCount = priorSameMonth.length + 1;
+      const isRepeat = repeatCount >= 2;
+
+      const beforeScore = studentMetricsMap[stu.id]?.currentScore ?? 100;
+      const projectedScore = Math.max(0, beforeScore - points);
+
+      const formattedTime = new Date(payload.occurredAt).toLocaleString('vi-VN', {
+        hour: '2-digit',
+        minute: '2-digit',
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+      });
+
+      const defaultParentMsg = renderParentMessageTemplate(settings.notificationTemplate, {
+        studentName: stu.fullName,
+        className: stu.className,
+        violationCode: vc.code,
+        violationName: vc.nameVi,
+        level: vc.level,
+        points,
+        repeatCount,
+        remainingScore: projectedScore,
+        teacherName: reporterName,
+        subject: reporterSubject,
+        time: formattedTime,
+      });
+
+      // If teacher edited message for a single student or batch, personalize if template vars remain
+      const parentMsgFinal = payload.parentMessageOverride?.trim()
+        ? payload.studentIds.length > 1
+          ? renderParentMessageTemplate(payload.parentMessageOverride.trim(), {
+              studentName: stu.fullName,
+              className: stu.className,
+              violationCode: vc.code,
+              violationName: vc.nameVi,
+              level: vc.level,
+              points,
+              repeatCount,
+              remainingScore: projectedScore,
+              teacherName: reporterName,
+              subject: reporterSubject,
+              time: formattedTime,
+            })
+          : payload.parentMessageOverride.trim()
+        : defaultParentMsg;
 
       const id = makeId('vr');
-      const recordCode = `SV-${monthKey.replace('-', '').slice(2)}-${String(violationRecords.length + created + 1).padStart(3, '0')}`;
-      const autoVerified = activeUser?.role === 'ADMIN' || (activeUser?.role === 'GVCN' && vc.level <= 2);
+      const recordCode = `SV-${monthKey.replace('-', '').slice(2)}-${String(
+        violationRecords.length + created + 1,
+      ).padStart(3, '0')}`;
 
       const newRecord: ViolationRecord = {
         id,
@@ -852,6 +978,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         classId: stu.classId,
         className: stu.className,
         grade: stu.grade,
+        gradeNumber: stu.gradeNumber,
+        educationLevel: stu.educationLevel,
         homeroomTeacherId: stu.homeroomTeacherId,
         parentUserId: stu.parentUserId,
         violationCodeId: vc.id,
@@ -862,29 +990,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         groupName: vc.groupName,
         pointsDeducted: points,
         occurredAt: payload.occurredAt,
-        location: clampText(payload.location, 100),
-        description: clampText(payload.description, 1000),
+        location: clampText(payload.location || 'Lớp học', 100),
+        description: clampText(payload.description || vc.nameVi, 1000),
         evidenceNote: clampText(payload.evidenceNote, 400),
         note: clampText(payload.note, 500),
         reporterId,
         reporterName,
-        status: autoVerified ? 'VERIFIED' : 'PENDING_VERIFICATION',
+        reporterSubject,
+        parentMessageSent: clampText(parentMsgFinal, 1000),
+        status: 'VERIFIED',
         isRepeat,
         repeatCount,
-        verifiedBy: autoVerified ? reporterName : undefined,
+        verifiedBy: reporterName,
         schoolYearId: settings.activeSchoolYearId,
         semester: settings.activeSemester,
         monthKey,
         timeline: [
           {
             at: new Date().toISOString(),
-            actor: reporterName,
-            label: 'Ghi nhận sự việc',
-            detail: `${vc.code} tại ${payload.location}`,
+            actor: `${reporterName} (${reporterSubject})`,
+            label: 'Ghi nhận vi phạm & trừ điểm văn minh',
+            detail: `${vc.code} · Cấp ${vc.level} (-${points}đ) · Lần ${repeatCount}/tháng`,
           },
-          ...(autoVerified
-            ? [{ at: new Date().toISOString(), actor: reporterName, label: 'Đã xác minh trực tiếp' }]
-            : []),
         ],
         isDemo: !canPersistToFirestore,
         createdAt: new Date().toISOString(),
@@ -896,7 +1023,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       await persistDoc('violationRecords', id, fsPayload as unknown as Record<string, unknown>, true);
 
       // Alert generation check
-      const projectedScore = Math.max(0, (studentMetricsMap[stu.id]?.currentScore ?? 100) - points);
       if (isRepeat || vc.level >= 3 || projectedScore < settings.adjustThreshold) {
         const alertId = makeId('al');
         const severity: AlertItem['severity'] =
@@ -906,10 +1032,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               ? 'HIGH'
               : 'WARNING';
         const reasonText = isRepeat
-          ? `Ghi nhận tái phạm mã ${vc.code} lần thứ ${repeatCount} trong chu kỳ theo dõi.`
+          ? `Tái phạm mã ${vc.code} lần thứ ${repeatCount} trong tháng (điểm văn minh còn ${projectedScore}/100).`
           : vc.level >= 3
-            ? `Ghi nhận sự việc cấp độ ${vc.level} (${vc.code}) cần xác minh và đồng hành sớm.`
-            : `Điểm hành vi tháng dự kiến giảm xuống ${projectedScore} điểm.`;
+            ? `Vi phạm cấp độ ${vc.level} (${vc.code}, -${points}đ). Điểm văn minh còn ${projectedScore}/100.`
+            : `Điểm văn minh tháng giảm xuống ${projectedScore}/100 điểm.`;
         const newAlert: AlertItem = {
           id: alertId,
           studentId: stu.id,
@@ -918,10 +1044,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           className: stu.className,
           homeroomTeacherId: stu.homeroomTeacherId,
           parentUserId: stu.parentUserId,
-          type: isRepeat ? `Hành vi tái phạm (${vc.code})` : vc.level >= 3 ? `Sự việc cấp độ ${vc.level}` : 'Điểm cần lưu ý',
+          type: isRepeat ? `Tái phạm mã ${vc.code} (${repeatCount} lần)` : vc.level >= 3 ? `Vi phạm cấp ${vc.level}` : 'Điểm văn minh giảm',
           severity,
           reason: reasonText,
-          suggestedAction: vc.guidance || 'Trao đổi lắng nghe học sinh và phối hợp phụ huynh.',
+          suggestedAction: vc.guidance || 'GVCN trao đổi nhắc nhở học sinh và phối hợp phụ huynh.',
           assigneeName: stu.homeroomTeacherName || 'GVCN',
           status: 'OPEN',
           isDemo: !canPersistToFirestore,
@@ -932,58 +1058,59 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         await persistDoc('alerts', alertId, alertFs as unknown as Record<string, unknown>, true);
       }
 
-      // Notification rule check (respect requireVerifyForSevereNotify)
-      const holdSevere = vc.level >= 3 && settings.requireVerifyForSevereNotify && !autoVerified;
-      if (vc.notifyParent && !holdSevere) {
-        const nId = makeId('ntf');
-        const newNotif: NotificationItem = {
-          id: nId,
+      // Automatically notify GVCN
+      const gvcnNotifId = makeId('ntf');
+      const gvcnNotif: NotificationItem = {
+        id: gvcnNotifId,
+        recipientId: stu.homeroomTeacherId,
+        recipientRole: 'GVCN',
+        recipientName: stu.homeroomTeacherName || 'GVCN',
+        studentId: stu.id,
+        studentName: stu.fullName,
+        classId: stu.classId,
+        title: `Ghi nhận lỗi ${vc.code} (-${points}đ) — ${stu.fullName} (${stu.className})`,
+        body: `${reporterName} (Môn ${reporterSubject}) đã ghi nhận lỗi ${vc.code} – ${vc.nameVi} (Cấp ${vc.level}, lần ${repeatCount} trong tháng). Điểm văn minh hiện tại của em là ${projectedScore}/100.`,
+        coordinationNote: payload.description ? `Mô tả thêm: ${payload.description}` : vc.guidance,
+        status: 'SENT',
+        isDemo: !canPersistToFirestore,
+        createdAt: new Date().toISOString(),
+      };
+      setNotifications((prev) => [gvcnNotif, ...prev]);
+      const { id: _gnid, ...gvcnNotifFs } = gvcnNotif;
+      await persistDoc('notifications', gvcnNotifId, gvcnNotifFs as unknown as Record<string, unknown>, true);
+
+      // Automatically notify Parent (when enabled)
+      if (payload.sendParentNotification !== false) {
+        const parentNotifId = makeId('ntf');
+        const parentNotif: NotificationItem = {
+          id: parentNotifId,
           recipientId: stu.parentUserId,
           recipientRole: 'PARENT',
           recipientName: stu.parentName || 'Phụ huynh',
           studentId: stu.id,
           studentName: stu.fullName,
           classId: stu.classId,
-          title: `Thông báo phối hợp giáo dục — ${stu.fullName} (${stu.className})`,
-          body: `Sự việc ${vc.code} (${vc.nameVi}) được ghi nhận lúc ${new Date(payload.occurredAt).toLocaleString('vi-VN')} tại ${payload.location}.`,
+          title: `Thông báo điểm văn minh — ${stu.fullName} (${stu.className})`,
+          body: parentMsgFinal,
           coordinationNote: vc.guidance,
           status: 'SENT',
           parentAcknowledged: false,
           isDemo: !canPersistToFirestore,
           createdAt: new Date().toISOString(),
         };
-        setNotifications((prev) => [newNotif, ...prev]);
-        const { id: _nid, ...notifFs } = newNotif;
-        await persistDoc('notifications', nId, notifFs as unknown as Record<string, unknown>, true);
-      } else if (holdSevere) {
-        const nId = makeId('ntf');
-        const gvcnNotif: NotificationItem = {
-          id: nId,
-          recipientId: stu.homeroomTeacherId,
-          recipientRole: 'GVCN',
-          recipientName: stu.homeroomTeacherName || 'GVCN',
-          studentId: stu.id,
-          studentName: stu.fullName,
-          classId: stu.classId,
-          title: `Cần xác minh sự việc cấp độ ${vc.level} — ${recordCode}`,
-          body: `${reporterName} ghi nhận sự việc ${vc.code} của học sinh ${stu.fullName}. Thông báo phụ huynh đang chờ xác minh theo quy trình.`,
-          status: 'SENT',
-          isDemo: !canPersistToFirestore,
-          createdAt: new Date().toISOString(),
-        };
-        setNotifications((prev) => [gvcnNotif, ...prev]);
-        const { id: _nid, ...notifFs } = gvcnNotif;
-        await persistDoc('notifications', nId, notifFs as unknown as Record<string, unknown>, true);
+        setNotifications((prev) => [parentNotif, ...prev]);
+        const { id: _pnid, ...parentNotifFs } = parentNotif;
+        await persistDoc('notifications', parentNotifId, parentNotifFs as unknown as Record<string, unknown>, true);
       }
 
       await writeAuditLog({
         action: 'CREATE_VIOLATION',
         objectType: 'violationRecords',
         objectId: id,
-        objectLabel: `${recordCode} (${stu.fullName})`,
-        beforeSummary: 'Không có',
-        afterSummary: `${vc.code} · -${points} điểm · ${newRecord.status}`,
-        reason: payload.note || 'Ghi nhận hành vi nhanh',
+        objectLabel: `${recordCode} (${stu.fullName} · ${stu.className})`,
+        beforeSummary: `Điểm văn minh: ${beforeScore}/100`,
+        afterSummary: `${vc.code} · Cấp ${vc.level} · -${points}đ · Còn ${projectedScore}/100 · Lần ${repeatCount}/tháng`,
+        reason: payload.description || 'Ghi nhận vi phạm & thông báo GVCN + Phụ huynh',
       });
 
       created += 1;
@@ -992,10 +1119,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (created > 0) {
       addToast(
         'success',
-        `Đã ghi nhận ${created} bản ghi hành vi.${skippedDuplicates > 0 ? ` Bỏ qua ${skippedDuplicates} bản ghi trùng lặp.` : ''}`,
+        `Đã ghi nhận ${created} lỗi vi phạm, cập nhật điểm văn minh và gửi thông báo tới GVCN & Phụ huynh.${
+          skippedDuplicates > 0 ? ` Bỏ qua ${skippedDuplicates} bản ghi trùng lặp.` : ''
+        }`,
       );
     } else if (skippedDuplicates > 0) {
-      addToast('info', 'Bản ghi trùng lặp trong 3 phút vừa qua đã được chặn tự động.');
+      addToast('info', 'Bản ghi trùng lặp vừa được chặn tự động.');
     }
 
     return { created, skippedDuplicates };
@@ -1010,13 +1139,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const existing = violationRecords.find((v) => v.id === recordId);
     if (!existing) return;
     const actor = activeUser?.displayName ?? 'Giáo viên';
-    const nextPoints = extra?.pointsDeducted !== undefined ? extra.pointsDeducted : existing.pointsDeducted;
+    const nextPoints =
+      status === 'CANCELLED'
+        ? 0
+        : extra?.pointsDeducted !== undefined
+          ? extra.pointsDeducted
+          : existing.pointsDeducted;
     const statusLabelMap: Record<ViolationRecord['status'], string> = {
       PENDING_VERIFICATION: 'Chờ xác minh',
       VERIFIED: 'Đã xác minh',
       ADJUSTED: 'Đã điều chỉnh',
       EXPLANATION_REQUESTED: 'Yêu cầu giải trình',
-      CANCELLED: 'Đã hủy bản ghi',
+      CANCELLED: 'Đã hủy lỗi (hoàn điểm)',
     };
 
     const updated: ViolationRecord = {
@@ -1052,116 +1186,100 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       false,
     );
 
-    // If severe violation just became VERIFIED, dispatch parent notification now
-    if (status === 'VERIFIED' && existing.status === 'PENDING_VERIFICATION' && existing.level >= 3) {
-      const nId = makeId('ntf');
-      const parentNotif: NotificationItem = {
-        id: nId,
-        recipientId: existing.parentUserId,
-        recipientRole: 'PARENT',
-        recipientName: students.find((s) => s.id === existing.studentId)?.parentName || 'Phụ huynh',
-        studentId: existing.studentId,
-        studentName: existing.studentName,
-        classId: existing.classId,
-        title: `Thông báo sự việc đã xác minh — ${existing.studentName} (${existing.className})`,
-        body: `Sự việc ${existing.violationCode} (${existing.violationNameVi}) đã được ${actor} xác minh khách quan. Ghi chú: ${reason}`,
-        coordinationNote: 'Quý phụ huynh có thể gửi ý kiến phối hợp trực tiếp trên Cổng phụ huynh.',
-        status: 'SENT',
-        parentAcknowledged: false,
-        isDemo: !canPersistToFirestore,
-        createdAt: new Date().toISOString(),
-      };
-      setNotifications((prev) => [parentNotif, ...prev]);
-      const { id: _nid, ...notifFs } = parentNotif;
-      await persistDoc('notifications', nId, notifFs as unknown as Record<string, unknown>, true);
-    }
-
     await writeAuditLog({
-      action: `VIOLATION_${status}`,
+      action: status === 'CANCELLED' ? 'CANCEL_VIOLATION' : 'UPDATE_VIOLATION_STATUS',
       objectType: 'violationRecords',
       objectId: recordId,
       objectLabel: `${existing.recordCode} (${existing.studentName})`,
-      beforeSummary: `${existing.status} (-${existing.pointsDeducted}đ)`,
-      afterSummary: `${status} (-${nextPoints}đ)`,
+      beforeSummary: `${existing.status} · -${existing.pointsDeducted}đ`,
+      afterSummary: `${status} · -${nextPoints}đ`,
       reason,
     });
-    addToast('success', `Đã cập nhật trạng thái sự việc ${existing.recordCode} sang "${statusLabelMap[status]}".`);
+
+    addToast(
+      'success',
+      status === 'CANCELLED'
+        ? `Đã hủy lỗi ${existing.recordCode}, hoàn điểm văn minh và lưu Audit Log.`
+        : `Đã cập nhật trạng thái ${existing.recordCode}: ${statusLabelMap[status]}.`,
+    );
   };
 
   const addViolationFeedback: AppContextValue['addViolationFeedback'] = async (recordId, fields) => {
     const existing = violationRecords.find((v) => v.id === recordId);
     if (!existing) return;
-    const actor = activeUser?.displayName ?? 'Người dùng';
-    const nextTimeline = [...(existing.timeline ?? [])];
-    if (fields.studentExplanation) {
-      nextTimeline.push({ at: new Date().toISOString(), actor, label: 'Cập nhật giải trình học sinh', detail: fields.studentExplanation });
-    }
-    if (fields.parentFeedback) {
-      nextTimeline.push({ at: new Date().toISOString(), actor, label: 'Phụ huynh gửi phản hồi', detail: fields.parentFeedback });
-    }
-    const patch: Record<string, unknown> = {};
-    if (fields.studentExplanation !== undefined) patch.studentExplanation = clampText(fields.studentExplanation, 800);
-    if (fields.parentFeedback !== undefined) patch.parentFeedback = clampText(fields.parentFeedback, 800);
-
-    setViolationRecords((prev) =>
-      prev.map((v) => (v.id === recordId ? { ...v, ...patch, timeline: nextTimeline } : v)),
+    const actor = activeUser?.displayName ?? 'Phụ huynh';
+    const updated: ViolationRecord = {
+      ...existing,
+      studentExplanation: fields.studentExplanation ?? existing.studentExplanation,
+      parentFeedback: fields.parentFeedback ?? existing.parentFeedback,
+      timeline: [
+        ...(existing.timeline ?? []),
+        {
+          at: new Date().toISOString(),
+          actor,
+          label: fields.parentFeedback ? 'Phụ huynh gửi phản hồi' : 'Học sinh gửi giải trình',
+          detail: fields.parentFeedback || fields.studentExplanation,
+        },
+      ],
+      updatedAt: new Date().toISOString(),
+    };
+    setViolationRecords((prev) => prev.map((v) => (v.id === recordId ? updated : v)));
+    await persistDoc(
+      'violationRecords',
+      recordId,
+      {
+        ...(fields.studentExplanation ? { studentExplanation: clampText(fields.studentExplanation, 800) } : {}),
+        ...(fields.parentFeedback ? { parentFeedback: clampText(fields.parentFeedback, 800) } : {}),
+      },
+      false,
     );
-    await persistDoc('violationRecords', recordId, patch, false);
-    await writeAuditLog({
-      action: 'ADD_VIOLATION_FEEDBACK',
-      objectType: 'violationRecords',
-      objectId: recordId,
-      objectLabel: existing.recordCode,
-      afterSummary: fields.parentFeedback ? 'Phụ huynh đã phản hồi' : 'Đã cập nhật giải trình học sinh',
-      reason: 'Phối hợp trao đổi thông tin',
-    });
-    addToast('success', 'Đã lưu phản hồi / giải trình thành công.');
+    addToast('success', 'Đã lưu phản hồi vào hồ sơ sự việc.');
   };
 
-  const saveStudent: AppContextValue['saveStudent'] = async (student) => {
-    const isCreate = !student.id;
-    const id = student.id || makeId('stu');
-    const cls = classes.find((c) => c.id === student.classId);
+  const saveStudent: AppContextValue['saveStudent'] = async (stu) => {
+    const isCreate = !stu.id;
+    const id = stu.id || makeId('stu');
+    const cls = classes.find((c) => c.id === stu.classId);
+    const gradeNumber = stu.gradeNumber || cls?.gradeNumber || Number(stu.grade.replace(/\D/g, '')) || 10;
+    const educationLevel = stu.educationLevel || cls?.educationLevel || getEducationLevelFromGrade(gradeNumber);
+
     const full: Student = {
-      ...student,
+      ...stu,
       id,
-      studentCode: clampText(student.studentCode, 32),
-      fullName: clampText(student.fullName, 120),
-      className: cls?.code || student.className,
-      grade: cls?.grade || student.grade,
-      homeroomTeacherId: cls?.homeroomTeacherId || student.homeroomTeacherId || 'demo-gvcn-10a1',
-      homeroomTeacherName: cls?.homeroomTeacherName || student.homeroomTeacherName || '',
-      parentUserId: student.parentUserId || makeId('parent'),
-      schoolYearId: student.schoolYearId || settings.activeSchoolYearId,
-      previousMonthScore: student.previousMonthScore ?? 100,
+      className: cls?.code ?? stu.className,
+      grade: cls?.grade ?? stu.grade,
+      gradeNumber,
+      educationLevel,
+      homeroomTeacherId: cls?.homeroomTeacherId ?? stu.homeroomTeacherId ?? 'demo-gvcn-10a1',
+      homeroomTeacherName: cls?.homeroomTeacherName ?? stu.homeroomTeacherName ?? 'GVCN',
+      parentUserId: stu.parentUserId || `parent-${sanitizeId(stu.studentCode.toLowerCase())}`,
+      schoolYearId: stu.schoolYearId || settings.activeSchoolYearId,
       isDemo: !canPersistToFirestore,
     };
 
     setStudents((prev) => (isCreate ? [full, ...prev] : prev.map((s) => (s.id === id ? full : s))));
     const { id: _id, studentEmail: _se, parentEmail: _pe, parentPhone: _pp, monthlyHistory: _mh, ...fsData } = full;
     await persistDoc('students', id, fsData as unknown as Record<string, unknown>, isCreate);
+
     await writeAuditLog({
       action: isCreate ? 'CREATE_STUDENT' : 'UPDATE_STUDENT',
       objectType: 'students',
       objectId: id,
-      objectLabel: `${full.studentCode} - ${full.fullName}`,
-      afterSummary: `Lớp ${full.className} · Trạng thái ${full.status}`,
-      reason: isCreate ? 'Thêm học sinh mới' : 'Cập nhật hồ sơ học sinh',
+      objectLabel: `${full.studentCode} · ${full.fullName}`,
+      afterSummary: `Lớp ${full.className} (${full.educationLevel}) · ${full.status}`,
+      reason: isCreate ? 'Thêm mới hồ sơ học sinh' : 'Cập nhật hồ sơ học sinh',
     });
     addToast('success', isCreate ? `Đã thêm học sinh ${full.fullName}.` : `Đã cập nhật hồ sơ ${full.fullName}.`);
   };
 
   const bulkImportStudents: AppContextValue['bulkImportStudents'] = async (rows) => {
-    let added = 0;
-    const existingCodes = new Set(students.map((s) => s.studentCode.toLowerCase()));
+    let count = 0;
     for (const row of rows) {
-      if (!row.studentCode || !row.fullName || existingCodes.has(row.studentCode.toLowerCase())) continue;
-      existingCodes.add(row.studentCode.toLowerCase());
       await saveStudent(row);
-      added += 1;
+      count += 1;
     }
-    addToast('success', `Đã nhập thành công ${added} học sinh từ tệp Excel.`);
-    return added;
+    addToast('success', `Đã nhập thành công ${count} học sinh từ tệp Excel.`);
+    return count;
   };
 
   const deleteStudent: AppContextValue['deleteStudent'] = async (studentId) => {
@@ -1173,23 +1291,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       action: 'ARCHIVE_STUDENT',
       objectType: 'students',
       objectId: studentId,
-      objectLabel: target.fullName,
+      objectLabel: `${target.studentCode} · ${target.fullName}`,
       beforeSummary: target.status,
-      afterSummary: 'INACTIVE (Lưu trữ, giữ nguyên lịch sử)',
-      reason: 'Lưu trữ hồ sơ học sinh theo quyền quản trị',
+      afterSummary: 'INACTIVE',
+      reason: 'Lưu trữ hồ sơ học sinh (bảo toàn toàn bộ lịch sử vi phạm)',
     });
-    addToast('info', `Đã chuyển hồ sơ ${target.fullName} sang trạng thái lưu trữ (giữ nguyên dữ liệu lịch sử).`);
+    addToast('info', `Đã chuyển hồ sơ ${target.fullName} sang trạng thái lưu trữ.`);
   };
 
   const saveClassRoom: AppContextValue['saveClassRoom'] = async (cls) => {
     const isCreate = !cls.id;
     const id = cls.id || makeId('cls');
+    const gradeNumber = cls.gradeNumber || Number(cls.grade.replace(/\D/g, '')) || 10;
+    const educationLevel = cls.educationLevel || getEducationLevelFromGrade(gradeNumber);
     const full: ClassRoom = {
       ...cls,
       id,
-      code: clampText(cls.code, 32),
-      name: clampText(cls.name, 64),
-      grade: clampText(cls.grade, 16),
+      gradeNumber,
+      educationLevel,
       schoolYearId: cls.schoolYearId || settings.activeSchoolYearId,
       isDemo: !canPersistToFirestore,
     };
@@ -1201,35 +1320,43 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       objectType: 'classes',
       objectId: id,
       objectLabel: full.name,
-      afterSummary: `${full.grade} · GVCN: ${full.homeroomTeacherName}`,
+      afterSummary: `${full.educationLevel} · ${full.grade} · GVCN: ${full.homeroomTeacherName}`,
       reason: 'Quản lý danh mục lớp học',
     });
-    addToast('success', isCreate ? `Đã tạo lớp ${full.name}.` : `Đã cập nhật lớp ${full.name}.`);
+    addToast('success', isCreate ? `Đã tạo ${full.name}.` : `Đã cập nhật ${full.name}.`);
   };
 
   const saveTeacher: AppContextValue['saveTeacher'] = async (tch) => {
     const isCreate = !tch.id;
     const id = tch.id || makeId('tch');
-    const full: Teacher = {
-      ...tch,
-      id,
-      code: clampText(tch.code, 32),
-      fullName: clampText(tch.fullName, 120),
-      subject: clampText(tch.subject, 80),
-      isDemo: !canPersistToFirestore,
-    };
+    const full: Teacher = { ...tch, id, isDemo: !canPersistToFirestore };
     setTeachers((prev) => (isCreate ? [full, ...prev] : prev.map((t) => (t.id === id ? full : t))));
-    const { id: _id, email: _e, ...fsData } = full;
+    // Also keep user account assignedClassIds / homeroomClassId synced if userId matches
+    if (full.userId) {
+      setUsers((prev) =>
+        prev.map((u) =>
+          u.uid === full.userId
+            ? {
+                ...u,
+                subject: full.subject,
+                homeroomClassId: full.homeroomClassId,
+                assignedClassIds: full.assignedClassIds,
+              }
+            : u,
+        ),
+      );
+    }
+    const { id: _id, email: _email, ...fsData } = full;
     await persistDoc('teachers', id, fsData as unknown as Record<string, unknown>, isCreate);
     await writeAuditLog({
       action: isCreate ? 'CREATE_TEACHER' : 'UPDATE_TEACHER',
       objectType: 'teachers',
       objectId: id,
       objectLabel: full.fullName,
-      afterSummary: `${full.role} · Bộ môn ${full.subject}`,
-      reason: 'Cập nhật hồ sơ giáo viên',
+      afterSummary: `${full.role} · Môn ${full.subject} · ${full.assignedClassIds?.length ?? 0} lớp phụ trách`,
+      reason: 'Phân công giáo viên GVCN/GVBM',
     });
-    addToast('success', isCreate ? `Đã thêm giáo viên ${full.fullName}.` : `Đã cập nhật giáo viên ${full.fullName}.`);
+    addToast('success', `Đã lưu phân công giáo viên ${full.fullName}.`);
   };
 
   const saveUserAccount: AppContextValue['saveUserAccount'] = async (usr) => {
@@ -1239,22 +1366,75 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ...usr,
       id,
       uid: usr.uid || id,
-      displayName: clampText(usr.displayName, 120),
-      email: clampText(usr.email, 160),
+      // New accounts default to requiring password change on first login
+      mustChangePassword: isCreate ? (usr.mustChangePassword ?? true) : Boolean(usr.mustChangePassword),
       isDemo: !canPersistToFirestore,
     };
     setUsers((prev) => (isCreate ? [full, ...prev] : prev.map((u) => (u.id === id ? full : u))));
     const { id: _id, ...fsData } = full;
-    await persistDoc('users', id, fsData as unknown as Record<string, unknown>, isCreate);
+    await persistDoc('users', full.uid, fsData as unknown as Record<string, unknown>, isCreate);
     await writeAuditLog({
-      action: isCreate ? 'CREATE_USER' : 'UPDATE_USER',
+      action: isCreate ? 'CREATE_USER' : 'UPDATE_USER_RBAC',
       objectType: 'users',
-      objectId: id,
+      objectId: full.uid,
       objectLabel: full.displayName,
-      afterSummary: `Vai trò ${full.role} · Trạng thái ${full.status}`,
-      reason: 'Quản trị tài khoản & phân quyền RBAC',
+      afterSummary: `Vai trò: ${full.role} · Trạng thái: ${full.status}`,
+      reason: 'Quản trị tài khoản và phân quyền RBAC',
     });
-    addToast('success', `Đã lưu tài khoản ${full.displayName}.`);
+    addToast('success', `Đã lưu tài khoản ${full.displayName} (${full.role}).`);
+  };
+
+  // Admin password reset policy: triggers reset & forces change on first login; NEVER exposes plaintext password
+  const resetUserPassword: AppContextValue['resetUserPassword'] = async (userId) => {
+    const target = users.find((u) => u.id === userId || u.uid === userId);
+    if (!target) return;
+    const resetAt = new Date().toISOString();
+    setUsers((prev) =>
+      prev.map((u) =>
+        u.id === target.id
+          ? { ...u, mustChangePassword: true, passwordResetAt: resetAt }
+          : u,
+      ),
+    );
+    await persistDoc(
+      'users',
+      target.uid,
+      { mustChangePassword: true, passwordResetAt: resetAt },
+      false,
+    );
+    await writeAuditLog({
+      action: 'RESET_USER_PASSWORD',
+      objectType: 'users',
+      objectId: target.uid,
+      objectLabel: `${target.displayName} (${target.email})`,
+      beforeSummary: 'Trạng thái mật khẩu cũ (ẩn bảo mật)',
+      afterSummary: 'Đã cấp lại mật khẩu mặc định tạm thời · Bắt buộc đổi khi đăng nhập lần tới',
+      reason: 'Admin thực hiện cấp lại mật khẩu theo yêu cầu bảo mật',
+    });
+    addToast(
+      'success',
+      `Đã cấp lại mật khẩu cho ${target.displayName}. Người dùng bắt buộc đổi mật khẩu mới ở lần đăng nhập kế tiếp (hệ thống không hiển thị mật khẩu gốc).`,
+    );
+  };
+
+  const completeFirstLoginPasswordChange: AppContextValue['completeFirstLoginPasswordChange'] = async () => {
+    if (!activeUser) return;
+    setActiveUser((prev) => (prev ? { ...prev, mustChangePassword: false } : null));
+    setUsers((prev) =>
+      prev.map((u) => (u.uid === activeUser.uid ? { ...u, mustChangePassword: false } : u)),
+    );
+    if (canPersistToFirestore && firebaseUser) {
+      await persistDoc('users', firebaseUser.uid, { mustChangePassword: false }, false);
+    }
+    await writeAuditLog({
+      action: 'CHANGE_PASSWORD_FIRST_LOGIN',
+      objectType: 'users',
+      objectId: activeUser.uid,
+      objectLabel: activeUser.displayName,
+      afterSummary: 'Người dùng đã hoàn tất đổi mật khẩu cá nhân',
+      reason: 'Tuân thủ chính sách đổi mật khẩu lần đăng nhập đầu tiên',
+    });
+    addToast('success', 'Đã cập nhật mật khẩu cá nhân thành công!');
   };
 
   const saveSchoolYear: AppContextValue['saveSchoolYear'] = async (sy) => {
@@ -1264,28 +1444,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setSchoolYears((prev) => (isCreate ? [full, ...prev] : prev.map((y) => (y.id === id ? full : y))));
     const { id: _id, ...fsData } = full;
     await persistDoc('schoolYears', id, fsData as unknown as Record<string, unknown>, isCreate);
-    await writeAuditLog({
-      action: isCreate ? 'CREATE_SCHOOL_YEAR' : 'UPDATE_SCHOOL_YEAR',
-      objectType: 'schoolYears',
-      objectId: id,
-      objectLabel: full.name,
-      afterSummary: `Trạng thái: ${full.status}`,
-      reason: 'Quản lý năm học & học kỳ (không xóa lịch sử)',
-    });
     addToast('success', `Đã lưu ${full.name}.`);
   };
 
   const saveViolationCode: AppContextValue['saveViolationCode'] = async (vc) => {
     const isCreate = !vc.id;
     const id = vc.id || makeId('vc');
-    const existing = violationCodes.find((x) => x.id === id);
+    const points = vc.points >= 0 ? vc.points : LEVEL_DEDUCTION_POINTS[vc.level];
     const full: ViolationCode = {
       ...vc,
       id,
-      code: clampText(vc.code, 32),
-      nameVi: clampText(vc.nameVi, 240),
-      nameEn: clampText(vc.nameEn, 240),
-      version: existing ? existing.version + 1 : 1,
+      points,
+      version: isCreate ? 1 : (vc.version || 1) + 1,
       isDemo: !canPersistToFirestore,
     };
     setViolationCodes((prev) => (isCreate ? [full, ...prev] : prev.map((c) => (c.id === id ? full : c))));
@@ -1295,102 +1465,51 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       action: isCreate ? 'CREATE_VIOLATION_CODE' : 'UPDATE_VIOLATION_CODE',
       objectType: 'violationCodes',
       objectId: id,
-      objectLabel: `${full.code} - ${full.nameVi}`,
-      beforeSummary: existing ? `Điểm: ${existing.points < 0 ? 'Chưa cấu hình' : existing.points} · v${existing.version}` : 'Mới',
-      afterSummary: `Điểm: ${full.points < 0 ? 'Chưa cấu hình' : full.points} · v${full.version}`,
-      reason: 'Cập nhật Ngân hàng mã lỗi',
+      objectLabel: `${full.code} · ${full.nameVi}`,
+      afterSummary: `Cấp ${full.level} · Trừ ${full.points}đ · Phiên bản v${full.version}`,
+      reason: 'Cập nhật danh mục mã lỗi chuẩn',
     });
-    addToast('success', `Đã lưu mã hành vi ${full.code} (phiên bản v${full.version}).`);
+    addToast('success', `Đã lưu mã lỗi ${full.code} (-${full.points} điểm).`);
   };
 
   const bulkImportViolationCodes: AppContextValue['bulkImportViolationCodes'] = async (rows) => {
     let count = 0;
-    for (const row of rows) {
-      if (!row.code || !row.nameVi) continue;
-      const existing = violationCodes.find((c) => c.code.toLowerCase() === row.code.toLowerCase());
-      await saveViolationCode({ ...row, id: existing?.id });
+    for (const r of rows) {
+      await saveViolationCode(r);
       count += 1;
     }
-    addToast('success', `Đã nhập ${count} mã hành vi từ Excel (giữ nguyên mã gốc, điểm chưa cấu hình giữ trạng thái chờ Admin).`);
+    addToast('success', `Đã nhập ${count} mã lỗi vào danh mục.`);
     return count;
   };
 
-  const createScoreAdjustment: AppContextValue['createScoreAdjustment'] = async ({
-    studentId,
-    delta,
-    reason,
-    monthKey,
-  }) => {
-    const stu = students.find((s) => s.id === studentId);
-    if (!stu) return;
-    const id = makeId('adj');
-    const adj: ScoreAdjustment = {
-      id,
-      studentId: stu.id,
-      studentName: stu.fullName,
-      classId: stu.classId,
-      homeroomTeacherId: stu.homeroomTeacherId,
-      parentUserId: stu.parentUserId,
-      monthKey: monthKey || currentMonthKey,
-      delta,
-      reason: clampText(reason, 500),
-      isDemo: !canPersistToFirestore,
-      createdAt: new Date().toISOString(),
-      createdBy: activeUser?.uid ?? 'demo-admin',
-    };
-    setScoreAdjustments((prev) => [adj, ...prev]);
-    const { id: _id, ...fsData } = adj;
-    await persistDoc('scoreAdjustments', id, fsData as unknown as Record<string, unknown>, true);
-    await writeAuditLog({
-      action: 'ADJUST_SCORE',
-      objectType: 'scoreAdjustments',
-      objectId: id,
-      objectLabel: `${stu.fullName} (${stu.className})`,
-      afterSummary: `Điều chỉnh ${delta > 0 ? '+' : ''}${delta} điểm tháng ${adj.monthKey}`,
-      reason,
-    });
-    addToast('success', `Đã ghi nhận điều chỉnh ${delta > 0 ? '+' : ''}${delta} điểm cho ${stu.fullName}.`);
-  };
-
   const resetMonthlyScores: AppContextValue['resetMonthlyScores'] = async (reason) => {
-    const updatedStudents = students.map((s) => {
-      const current = studentMetricsMap[s.id]?.currentScore ?? 100;
-      const hist = [...(s.monthlyHistory ?? []), { month: currentMonthKey, score: current }];
-      return { ...s, previousMonthScore: current, monthlyHistory: hist };
-    });
-    setStudents(updatedStudents);
+    setStudents((prev) =>
+      prev.map((s) => {
+        const curr = studentMetricsMap[s.id]?.currentScore ?? 100;
+        const nextHistory = [
+          ...(s.monthlyHistory ?? []),
+          { month: currentMonthKey, score: curr },
+        ].slice(-12);
+        return { ...s, previousMonthScore: curr, monthlyHistory: nextHistory };
+      }),
+    );
     await writeAuditLog({
-      action: 'MONTHLY_SCORE_SNAPSHOT',
-      objectType: 'monthlyScores',
+      action: 'MONTHLY_SCORE_RESET',
+      objectType: 'system',
       objectId: currentMonthKey,
-      objectLabel: `Chốt kỳ điểm tháng ${currentMonthKey}`,
-      afterSummary: `Lưu trữ lịch sử ${students.length} học sinh, chuẩn bị khởi tạo đầu tháng 100 điểm`,
+      objectLabel: `Khởi tạo chu kỳ điểm văn minh mới (${currentMonthKey})`,
+      afterSummary: 'Toàn bộ học sinh về 100 điểm văn minh đầu tháng; giữ nguyên toàn bộ lịch sử vi phạm',
       reason,
     });
-    addToast('success', `Đã chốt lịch sử điểm tháng ${currentMonthKey} (không xóa dữ liệu cũ).`);
+    addToast('success', 'Đã hoàn tất chuyển tháng: toàn bộ học sinh bắt đầu tháng mới với 100 điểm văn minh và giữ nguyên lịch sử.');
   };
 
   const updateAlertStatus: AppContextValue['updateAlertStatus'] = async (alertId, status, note) => {
-    const existing = alerts.find((a) => a.id === alertId);
-    if (!existing) return;
     setAlerts((prev) =>
-      prev.map((a) =>
-        a.id === alertId
-          ? { ...a, status, suggestedAction: note ? `${a.suggestedAction} | Ghi chú: ${note}` : a.suggestedAction }
-          : a,
-      ),
+      prev.map((a) => (a.id === alertId ? { ...a, status, suggestedAction: note || a.suggestedAction } : a)),
     );
-    await persistDoc('alerts', alertId, { status }, false);
-    await writeAuditLog({
-      action: 'UPDATE_ALERT',
-      objectType: 'alerts',
-      objectId: alertId,
-      objectLabel: `${existing.type} (${existing.studentName})`,
-      beforeSummary: existing.status,
-      afterSummary: status,
-      reason: note || 'Cập nhật tiến độ xử lý cảnh báo',
-    });
-    addToast('success', 'Đã cập nhật trạng thái cảnh báo hỗ trợ.');
+    await persistDoc('alerts', alertId, { status, ...(note ? { suggestedAction: note } : {}) }, false);
+    addToast('success', 'Đã cập nhật trạng thái cảnh báo.');
   };
 
   const saveIntervention: AppContextValue['saveIntervention'] = async (item) => {
@@ -1400,26 +1519,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const full: InterventionItem = {
       ...item,
       id,
-      studentName: stu?.fullName || item.studentName,
-      classId: stu?.classId || item.classId,
-      className: stu?.className || item.className,
-      homeroomTeacherId: stu?.homeroomTeacherId || item.homeroomTeacherId || 'demo-gvcn-10a1',
-      parentUserId: stu?.parentUserId || item.parentUserId || 'demo-parent-1',
+      studentName: stu?.fullName ?? item.studentName,
+      classId: stu?.classId ?? item.classId,
+      className: stu?.className ?? item.className,
+      homeroomTeacherId: stu?.homeroomTeacherId ?? item.homeroomTeacherId,
+      parentUserId: stu?.parentUserId ?? item.parentUserId,
       ownerName: item.ownerName || activeUser?.displayName || 'GVCN',
       isDemo: !canPersistToFirestore,
     };
-    setInterventions((prev) => (isCreate ? [full, ...prev] : prev.map((i) => (i.id === id ? full : i))));
+    setInterventions((prev) => (isCreate ? [full, ...prev] : prev.map((x) => (x.id === id ? full : x))));
     const { id: _id, ...fsData } = full;
     await persistDoc('interventions', id, fsData as unknown as Record<string, unknown>, isCreate);
-    await writeAuditLog({
-      action: isCreate ? 'CREATE_INTERVENTION' : 'UPDATE_INTERVENTION',
-      objectType: 'interventions',
-      objectId: id,
-      objectLabel: `${full.title} (${full.studentName})`,
-      afterSummary: `${full.category} · Tiến độ ${full.progress}% · ${full.status}`,
-      reason: 'Quản lý can thiệp và hỗ trợ giáo dục',
-    });
-    addToast('success', isCreate ? 'Đã tạo bản ghi hỗ trợ giáo dục.' : 'Đã cập nhật tiến độ hỗ trợ.');
+    addToast('success', isCreate ? 'Đã tạo bản ghi nhắc nhở / phối hợp.' : 'Đã cập nhật tiến độ.');
   };
 
   const saveCommitment: AppContextValue['saveCommitment'] = async (item) => {
@@ -1429,88 +1540,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const full: CommitmentItem = {
       ...item,
       id,
-      studentName: stu?.fullName || item.studentName,
-      classId: stu?.classId || item.classId,
-      className: stu?.className || item.className,
-      homeroomTeacherId: stu?.homeroomTeacherId || item.homeroomTeacherId || 'demo-gvcn-10a1',
-      parentUserId: stu?.parentUserId || item.parentUserId || 'demo-parent-1',
+      studentName: stu?.fullName ?? item.studentName,
+      classId: stu?.classId ?? item.classId,
+      className: stu?.className ?? item.className,
+      homeroomTeacherId: stu?.homeroomTeacherId ?? item.homeroomTeacherId,
+      parentUserId: stu?.parentUserId ?? item.parentUserId,
       isDemo: !canPersistToFirestore,
     };
-    setCommitments((prev) => (isCreate ? [full, ...prev] : prev.map((c) => (c.id === id ? full : c))));
+    setCommitments((prev) => (isCreate ? [full, ...prev] : prev.map((x) => (x.id === id ? full : x))));
     const { id: _id, ...fsData } = full;
     await persistDoc('commitments', id, fsData as unknown as Record<string, unknown>, isCreate);
-    await writeAuditLog({
-      action: isCreate ? 'CREATE_COMMITMENT' : 'UPDATE_COMMITMENT',
-      objectType: 'commitments',
-      objectId: id,
-      objectLabel: `Cam kết — ${full.studentName}`,
-      afterSummary: `Hạn ${full.dueDate} · ${full.status}`,
-      reason: 'Quản lý cam kết giáo dục',
-    });
-    addToast('success', isCreate ? 'Đã lập bản cam kết giáo dục.' : 'Đã cập nhật bản cam kết.');
+    addToast('success', isCreate ? 'Đã lập bản cam kết mới.' : 'Đã cập nhật cam kết.');
   };
 
   const confirmCommitmentByParent: AppContextValue['confirmCommitmentByParent'] = async (commitId, comment) => {
     setCommitments((prev) =>
-      prev.map((c) => (c.id === commitId ? { ...c, parentConfirmed: true, parentComment: comment } : c)),
+      prev.map((c) =>
+        c.id === commitId ? { ...c, parentConfirmed: true, parentComment: clampText(comment, 600) } : c,
+      ),
     );
-    await persistDoc('commitments', commitId, { parentConfirmed: true, parentComment: clampText(comment, 600) }, false);
-    addToast('success', 'Đã xác nhận đồng hành cùng cam kết của con.');
-  };
-
-  const createPositiveRecord: AppContextValue['createPositiveRecord'] = async (item) => {
-    const id = makeId('pos');
-    const stu = students.find((s) => s.id === item.studentId);
-    if (!stu) return;
-    const full: PositiveRecord = {
-      ...item,
-      id,
-      studentName: stu.fullName,
-      classId: stu.classId,
-      className: stu.className,
-      homeroomTeacherId: stu.homeroomTeacherId,
-      parentUserId: stu.parentUserId,
-      recorderId: activeUser?.uid ?? 'demo-gvcn-10a1',
-      recorderName: activeUser?.displayName ?? 'Giáo viên',
-      monthKey: item.occurredAt.slice(0, 7) || currentMonthKey,
-      isDemo: !canPersistToFirestore,
-      createdAt: new Date().toISOString(),
-    };
-    setPositiveRecords((prev) => [full, ...prev]);
-    const { id: _id, ...fsData } = full;
-    await persistDoc('positiveRecords', id, fsData as unknown as Record<string, unknown>, true);
-
-    // Notify parent of positive recognition
-    const nId = makeId('ntf');
-    const notif: NotificationItem = {
-      id: nId,
-      recipientId: stu.parentUserId,
-      recipientRole: 'PARENT',
-      recipientName: stu.parentName || 'Phụ huynh',
-      studentId: stu.id,
-      studentName: stu.fullName,
-      classId: stu.classId,
-      title: `Ghi nhận hành vi tích cực (${full.category}) — ${stu.fullName}`,
-      body: full.content,
-      coordinationNote: 'Nhà trường trân trọng chia sẻ tin vui tích cực của em đến Quý phụ huynh.',
-      status: 'SENT',
-      parentAcknowledged: false,
-      isDemo: !canPersistToFirestore,
-      createdAt: new Date().toISOString(),
-    };
-    setNotifications((prev) => [notif, ...prev]);
-    const { id: _nid, ...nFs } = notif;
-    await persistDoc('notifications', nId, nFs as unknown as Record<string, unknown>, true);
-
-    await writeAuditLog({
-      action: 'CREATE_POSITIVE_RECORD',
-      objectType: 'positiveRecords',
-      objectId: id,
-      objectLabel: `${stu.fullName} · ${full.category}`,
-      afterSummary: full.content.slice(0, 140),
-      reason: 'Ghi nhận hành vi tích cực',
-    });
-    addToast('success', `Đã ghi nhận hành vi tích cực cho ${stu.fullName} và gửi tin vui tới phụ huynh!`);
+    await persistDoc(
+      'commitments',
+      commitId,
+      { parentConfirmed: true, parentComment: clampText(comment, 600) },
+      false,
+    );
+    addToast('success', 'Phụ huynh đã xác nhận cam kết.');
   };
 
   const createNotification: AppContextValue['createNotification'] = async (item) => {
@@ -1524,7 +1579,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setNotifications((prev) => [full, ...prev]);
     const { id: _id, ...fsData } = full;
     await persistDoc('notifications', id, fsData as unknown as Record<string, unknown>, true);
-    addToast('success', `Đã gửi thông báo đến ${full.recipientName}.`);
+    addToast('success', `Đã gửi thông báo tới ${full.recipientName}.`);
   };
 
   const markNotificationRead: AppContextValue['markNotificationRead'] = async (notifId, parentReply) => {
@@ -1534,8 +1589,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ? {
               ...n,
               status: 'READ',
-              parentAcknowledged: true,
-              parentReply: parentReply !== undefined ? parentReply : n.parentReply,
+              parentAcknowledged: parentReply ? true : n.parentAcknowledged,
+              parentReply: parentReply ?? n.parentReply,
             }
           : n,
       ),
@@ -1545,30 +1600,45 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       notifId,
       {
         status: 'READ',
-        parentAcknowledged: true,
-        ...(parentReply !== undefined ? { parentReply: clampText(parentReply, 800) } : {}),
+        ...(parentReply ? { parentAcknowledged: true, parentReply: clampText(parentReply, 800) } : {}),
       },
       false,
     );
-    if (parentReply) {
-      addToast('success', 'Đã gửi phản hồi phối hợp tới Giáo viên chủ nhiệm.');
-    }
+    if (parentReply) addToast('success', 'Đã gửi phản hồi phối hợp đến giáo viên.');
   };
 
   const updateSystemSettings: AppContextValue['updateSystemSettings'] = async (next, reason) => {
-    const merged: SystemSetting = { ...settings, ...next, id: 'default' };
+    const merged: SystemSetting = { ...settings, ...next, monthlyBaseScore: 100 };
     setSettings(merged);
-    const { id: _id, ...fsData } = merged;
-    await persistDoc('systemSettings', 'default', fsData as unknown as Record<string, unknown>, true);
+    if (canPersistToFirestore && firebaseUser) {
+      try {
+        await setDoc(doc(db, 'systemSettings', 'default'), {
+          monthlyBaseScore: 100,
+          goodThreshold: merged.goodThreshold,
+          adjustThreshold: merged.adjustThreshold,
+          warningThreshold: merged.warningThreshold,
+          repeatWindowDays: merged.repeatWindowDays,
+          repeatThresholdCount: merged.repeatThresholdCount,
+          requireVerifyForSevereNotify: merged.requireVerifyForSevereNotify,
+          activeSchoolYearId: merged.activeSchoolYearId,
+          activeSemester: merged.activeSemester,
+          notificationTemplate: clampText(merged.notificationTemplate, 1000),
+          updatedAt: serverTimestamp(),
+          updatedBy: firebaseUser.uid,
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, 'systemSettings/default');
+      }
+    }
     await writeAuditLog({
       action: 'UPDATE_SYSTEM_SETTINGS',
       objectType: 'systemSettings',
       objectId: 'default',
-      objectLabel: 'Cấu hình toàn hệ thống',
-      afterSummary: `Điểm gốc ${merged.monthlyBaseScore} · Ngưỡng ${merged.goodThreshold}/${merged.adjustThreshold}/${merged.warningThreshold}`,
+      objectLabel: 'Cấu hình quy tắc & Mẫu thông báo phụ huynh',
+      afterSummary: `Khởi đầu 100đ · Mẫu thông báo (${merged.notificationTemplate.length} ký tự)`,
       reason,
     });
-    addToast('success', 'Đã lưu cấu hình hệ thống.');
+    addToast('success', 'Đã lưu cấu hình hệ thống và mẫu thông báo phụ huynh.');
   };
 
   return (
@@ -1602,12 +1672,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         students,
         violationCodes,
         violationRecords,
-        scoreAdjustments,
         alerts,
         notifications,
         interventions,
         commitments,
-        positiveRecords,
         auditLogs,
         settings,
         visibleStudents,
@@ -1616,10 +1684,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         visibleAlerts,
         visibleInterventions,
         visibleCommitments,
-        visiblePositive,
         visibleNotifications,
         studentMetricsMap,
         unreadNotificationsCount,
+        getMonthlyCodeCount,
+        checkDuplicateViolations,
         addToast,
         createViolationRecords,
         updateViolationStatus,
@@ -1630,16 +1699,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         saveClassRoom,
         saveTeacher,
         saveUserAccount,
+        resetUserPassword,
+        completeFirstLoginPasswordChange,
         saveSchoolYear,
         saveViolationCode,
         bulkImportViolationCodes,
-        createScoreAdjustment,
         resetMonthlyScores,
         updateAlertStatus,
         saveIntervention,
         saveCommitment,
         confirmCommitmentByParent,
-        createPositiveRecord,
         createNotification,
         markNotificationRead,
         updateSystemSettings,
@@ -1656,6 +1725,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
 export function useApp(): AppContextValue {
   const ctx = useContext(AppContext);
-  if (!ctx) throw new Error('useApp must be used inside AppProvider');
+  if (!ctx) throw new Error('useApp phải được sử dụng bên trong AppProvider');
   return ctx;
 }

@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Download, Plus, Search, Upload } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { ViolationCode, ViolationLevel } from '../types';
+import { LEVEL_DEDUCTION_POINTS, ViolationCode, ViolationLevel } from '../types';
 import {
   Button,
   Card,
@@ -57,10 +57,10 @@ export const ViolationCodesPage: React.FC = () => {
       nameEn: '',
       description: '',
       example: '',
-      points: -1,
+      points: LEVEL_DEDUCTION_POINTS[1],
       guidance: '',
-      notifyParent: false,
-      repeatThreshold: 3,
+      notifyParent: true,
+      repeatThreshold: 2,
       repeatWindowDays: 30,
       status: 'ACTIVE',
       version: 1,
@@ -76,17 +76,21 @@ export const ViolationCodesPage: React.FC = () => {
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.code?.trim() || !form.nameVi?.trim()) return;
+    const lvl = (Number(form.level) as ViolationLevel) || 1;
     await saveViolationCode({
       id: form.id,
       code: form.code.trim(),
-      level: (Number(form.level) as ViolationLevel) || 1,
-      groupCode: form.groupCode || 'N1',
+      level: lvl,
+      groupCode: form.groupCode || `L${lvl}`,
       groupName: form.groupName || 'Nề nếp & Tác phong',
       nameVi: form.nameVi.trim(),
       nameEn: form.nameEn?.trim() || '',
       description: form.description?.trim() || '',
       example: form.example?.trim() || '',
-      points: form.points === undefined || Number.isNaN(Number(form.points)) ? -1 : Number(form.points),
+      points:
+        form.points === undefined || Number.isNaN(Number(form.points)) || Number(form.points) < 0
+          ? LEVEL_DEDUCTION_POINTS[lvl]
+          : Number(form.points),
       guidance: form.guidance?.trim() || '',
       notifyParent: Boolean(form.notifyParent),
       repeatThreshold: Number(form.repeatThreshold) || 2,
@@ -106,7 +110,7 @@ export const ViolationCodesPage: React.FC = () => {
         'Nhóm hành vi': c.groupName,
         'Tên tiếng Việt': c.nameVi,
         'Tên tiếng Anh': c.nameEn,
-        'Điểm trừ': c.points >= 0 ? c.points : '',
+        'Điểm trừ': c.points >= 0 ? c.points : LEVEL_DEDUCTION_POINTS[c.level],
         'Thông báo phụ huynh': c.notifyParent ? 'Có' : 'Không',
         'Ngưỡng tái phạm': `${c.repeatThreshold} lần / ${c.repeatWindowDays} ngày`,
         'Hướng xử lý': c.guidance,
@@ -129,11 +133,10 @@ export const ViolationCodesPage: React.FC = () => {
         const nameEn = String(r['Tên tiếng Anh'] || r['English'] || r['nameEn'] || '').trim();
         const groupName = String(r['Nhóm hành vi'] || r['Nhóm'] || r['groupName'] || 'Danh mục chuẩn').trim();
         const rawPoints = r['Điểm trừ'] ?? r['Points'] ?? r['points'];
-        // Preserve unconfigured (-1) if Excel does not provide deduction points
         const parsedPoints =
           rawPoints !== '' && rawPoints !== undefined && rawPoints !== null && !Number.isNaN(Number(rawPoints))
-            ? Number(rawPoints)
-            : -1;
+            ? Math.abs(Number(rawPoints))
+            : LEVEL_DEDUCTION_POINTS[levelNum];
         return {
           code,
           level: levelNum,
@@ -144,9 +147,9 @@ export const ViolationCodesPage: React.FC = () => {
           description: String(r['Mô tả'] || r['description'] || '').trim(),
           example: String(r['Ví dụ'] || r['example'] || '').trim(),
           points: parsedPoints,
-          guidance: String(r['Hướng xử lý'] || r['guidance'] || 'Trao đổi lắng nghe và hướng dẫn học sinh điều chỉnh.').trim(),
-          notifyParent: levelNum >= 3,
-          repeatThreshold: levelNum >= 3 ? 2 : 3,
+          guidance: String(r['Hướng xử lý'] || r['guidance'] || 'Trao đổi nhắc nhở học sinh và phối hợp phụ huynh.').trim(),
+          notifyParent: true,
+          repeatThreshold: 2,
           repeatWindowDays: 30,
           status: 'ACTIVE' as const,
           version: 1,
@@ -160,9 +163,9 @@ export const ViolationCodesPage: React.FC = () => {
     <div className="space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-extrabold text-[#172B4D] tracking-tight">Ngân hàng mã hành vi</h1>
+          <h1 className="text-2xl font-extrabold text-[#172B4D] tracking-tight">Danh mục mã lỗi vi phạm</h1>
           <p className="text-sm text-slate-500 mt-0.5">
-            Danh mục chuẩn 4 cấp độ song ngữ Việt – Anh. Admin có thể nhập trực tiếp từ tệp Excel gốc của nhà trường và cấu hình điểm trừ sau.
+            Quy định trừ điểm văn minh cố định theo 4 cấp độ: Cấp 1 (-2đ), Cấp 2 (-5đ), Cấp 3 (-7đ), Cấp 4 (-10đ).
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -378,23 +381,30 @@ export const ViolationCodesPage: React.FC = () => {
               <FieldLabel required>Cấp độ (1–4)</FieldLabel>
               <select
                 value={form.level || 1}
-                onChange={(e) => setForm((p) => ({ ...p, level: Number(e.target.value) as ViolationLevel }))}
+                onChange={(e) => {
+                  const lvl = Number(e.target.value) as ViolationLevel;
+                  setForm((p) => ({
+                    ...p,
+                    level: lvl,
+                    points: LEVEL_DEDUCTION_POINTS[lvl],
+                  }));
+                }}
                 className={inputCls}
               >
-                <option value={1}>Cấp 1 · Nhẹ</option>
-                <option value={2}>Cấp 2 · Trung bình</option>
-                <option value={3}>Cấp 3 · Nặng</option>
-                <option value={4}>Cấp 4 · Nghiêm trọng</option>
+                <option value={1}>Cấp 1 · Nhẹ (-2đ)</option>
+                <option value={2}>Cấp 2 · Trung bình (-5đ)</option>
+                <option value={3}>Cấp 3 · Nặng (-7đ)</option>
+                <option value={4}>Cấp 4 · Nghiêm trọng (-10đ)</option>
               </select>
             </div>
             <div>
-              <FieldLabel>Điểm trừ (-1 = Chưa cấu hình)</FieldLabel>
+              <FieldLabel>Điểm trừ cố định theo cấp</FieldLabel>
               <input
                 type="number"
-                min={-1}
+                min={0}
                 max={100}
-                value={form.points ?? -1}
-                onChange={(e) => setForm((p) => ({ ...p, points: Number(e.target.value) }))}
+                value={form.points ?? LEVEL_DEDUCTION_POINTS[(form.level as ViolationLevel) || 1]}
+                onChange={(e) => setForm((p) => ({ ...p, points: Math.abs(Number(e.target.value)) }))}
                 className={inputCls}
               />
             </div>

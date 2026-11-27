@@ -131,15 +131,27 @@ export const ViolationDetailDrawer: React.FC = () => {
               <p className="font-semibold text-[#172B4D] mt-0.5">{record.location}</p>
             </div>
             <div>
-              <p className="text-xs text-slate-400">Người ghi nhận</p>
-              <p className="font-semibold text-[#172B4D] mt-0.5">{record.reporterName}</p>
+              <p className="text-xs text-slate-400">Người ghi nhận & Môn học</p>
+              <p className="font-semibold text-[#172B4D] mt-0.5">
+                {record.reporterName}
+                {record.reporterSubject ? ` (${record.reporterSubject})` : ''}
+              </p>
             </div>
           </div>
 
           <div className="pt-3 border-t border-slate-100">
-            <p className="text-xs text-slate-400">Mô tả khách quan</p>
+            <p className="text-xs text-slate-400">Mô tả chi tiết</p>
             <p className="text-slate-700 mt-1 leading-relaxed">{record.description || '—'}</p>
           </div>
+
+          {record.parentMessageSent && (
+            <div className="p-3.5 rounded-2xl bg-emerald-50/70 border border-emerald-200/80">
+              <p className="text-xs font-bold text-[#16A34A]">Nội dung thông báo đã gửi phụ huynh</p>
+              <p className="text-xs text-slate-700 mt-1 leading-relaxed whitespace-pre-line">
+                {record.parentMessageSent}
+              </p>
+            </div>
+          )}
 
           {record.evidenceNote && (
             <div>
@@ -150,7 +162,7 @@ export const ViolationDetailDrawer: React.FC = () => {
 
           {codeDef?.guidance && (
             <div className="p-4 rounded-2xl bg-[#EAF2FF]/60 border border-blue-100">
-              <p className="text-xs font-bold text-[#172B4D]">Hướng xử lý giáo dục gợi ý</p>
+              <p className="text-xs font-bold text-[#172B4D]">Hướng xử lý gợi ý</p>
               <p className="text-xs text-slate-700 mt-1 leading-relaxed">{codeDef.guidance}</p>
             </div>
           )}

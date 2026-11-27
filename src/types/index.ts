@@ -1,6 +1,19 @@
-export type UserRole = 'ADMIN' | 'GVCN' | 'GVBM' | 'PARENT';
+export type UserRole = 'ADMIN' | 'BGH' | 'GVCN' | 'GVBM' | 'PARENT';
+
+export type EducationLevel = 'THCS' | 'THPT';
 
 export type ViolationLevel = 1 | 2 | 3 | 4;
+
+export const LEVEL_DEDUCTION_POINTS: Record<ViolationLevel, number> = {
+  1: 2,
+  2: 5,
+  3: 7,
+  4: 10,
+};
+
+export function getEducationLevelFromGrade(gradeNumber: number): EducationLevel {
+  return gradeNumber <= 9 ? 'THCS' : 'THPT';
+}
 
 export type ViolationStatus =
   | 'PENDING_VERIFICATION'
@@ -10,48 +23,37 @@ export type ViolationStatus =
   | 'CANCELLED';
 
 export type AlertSeverity = 'INFO' | 'WARNING' | 'HIGH' | 'CRITICAL';
-
 export type AlertStatus = 'OPEN' | 'IN_PROGRESS' | 'RESOLVED';
 
 export type NotificationStatus = 'PENDING' | 'SENT' | 'DELIVERED' | 'READ' | 'FAILED';
 
 export type InterventionCategory = 'REMINDER' | 'PARENT_MEETING' | 'SUPPORT_PLAN';
-
 export type InterventionStatus = 'PLANNED' | 'IN_PROGRESS' | 'COMPLETED' | 'NEEDS_REVIEW';
 
 export type CommitmentStatus = 'ACTIVE' | 'COMPLETED' | 'OVERDUE' | 'REVIEWED';
 
-export type PositiveCategory =
-  | 'Tiến bộ'
-  | 'Tự giác'
-  | 'Trách nhiệm'
-  | 'Hợp tác'
-  | 'Hỗ trợ bạn'
-  | 'Khắc phục hậu quả'
-  | 'Tích cực tham gia'
-  | 'Thái độ tích cực'
-  | 'Khác';
-
-export const POSITIVE_CATEGORIES: PositiveCategory[] = [
-  'Tiến bộ',
-  'Tự giác',
-  'Trách nhiệm',
-  'Hợp tác',
-  'Hỗ trợ bạn',
-  'Khắc phục hậu quả',
-  'Tích cực tham gia',
-  'Thái độ tích cực',
-  'Khác',
-];
-
-export const QUICK_LOCATIONS = [
-  'Lớp học',
-  'Hành lang',
-  'Sân trường',
-  'Nhà ăn',
-  'Cổng trường',
-  'Khu vực khác',
-];
+export type PageRoute =
+  | 'dashboard'
+  | 'violations'
+  | 'verification'
+  | 'students'
+  | 'student-profile'
+  | 'classes'
+  | 'class-detail'
+  | 'teachers'
+  | 'users'
+  | 'school-years'
+  | 'violation-codes'
+  | 'scores'
+  | 'alerts'
+  | 'notifications'
+  | 'interventions'
+  | 'commitments'
+  | 'reports'
+  | 'ai-assistant'
+  | 'audit-logs'
+  | 'settings'
+  | 'parent-portal';
 
 export interface UserAccount {
   id: string;
@@ -60,9 +62,12 @@ export interface UserAccount {
   email: string;
   role: UserRole;
   homeroomClassId?: string;
+  assignedClassIds?: string[];
   subject?: string;
   studentIds?: string[];
   status: 'ACTIVE' | 'LOCKED';
+  mustChangePassword?: boolean;
+  passwordResetAt?: string;
   isDemo?: boolean;
   createdAt?: string;
   createdBy?: string;
@@ -70,8 +75,8 @@ export interface UserAccount {
   updatedBy?: string;
 }
 
-export interface SemesterInfo {
-  code: string;
+export interface SemesterConfig {
+  id: string;
   name: string;
   startDate: string;
   endDate: string;
@@ -85,12 +90,10 @@ export interface SchoolYear {
   startDate: string;
   endDate: string;
   status: 'ACTIVE' | 'ARCHIVED' | 'UPCOMING';
-  semesters: SemesterInfo[];
+  semesters: SemesterConfig[];
   isDemo?: boolean;
   createdAt?: string;
   createdBy?: string;
-  updatedAt?: string;
-  updatedBy?: string;
 }
 
 export interface ClassRoom {
@@ -98,33 +101,28 @@ export interface ClassRoom {
   code: string;
   name: string;
   grade: string;
+  gradeNumber: number;
+  educationLevel: EducationLevel;
   homeroomTeacherId: string;
   homeroomTeacherName: string;
   schoolYearId: string;
   status: 'ACTIVE' | 'ARCHIVED';
   isDemo?: boolean;
-  createdAt?: string;
-  createdBy?: string;
-  updatedAt?: string;
-  updatedBy?: string;
 }
 
 export interface Teacher {
   id: string;
   code: string;
   fullName: string;
-  role: 'ADMIN' | 'GVCN' | 'GVBM';
+  role: 'ADMIN' | 'BGH' | 'GVCN' | 'GVBM';
   subject: string;
   homeroomClassId?: string;
   homeroomClassName?: string;
+  assignedClassIds?: string[];
   userId?: string;
   email?: string;
   status: 'ACTIVE' | 'INACTIVE';
   isDemo?: boolean;
-  createdAt?: string;
-  createdBy?: string;
-  updatedAt?: string;
-  updatedBy?: string;
 }
 
 export interface Student {
@@ -134,22 +132,20 @@ export interface Student {
   classId: string;
   className: string;
   grade: string;
+  gradeNumber: number;
+  educationLevel: EducationLevel;
   homeroomTeacherId: string;
   homeroomTeacherName?: string;
   parentUserId: string;
   parentName?: string;
-  studentEmail?: string;
   parentEmail?: string;
   parentPhone?: string;
+  studentEmail?: string;
   schoolYearId: string;
   status: 'ACTIVE' | 'TRANSFERRED' | 'INACTIVE';
   previousMonthScore: number;
   monthlyHistory?: { month: string; score: number }[];
   isDemo?: boolean;
-  createdAt?: string;
-  createdBy?: string;
-  updatedAt?: string;
-  updatedBy?: string;
 }
 
 export interface ViolationCode {
@@ -162,8 +158,7 @@ export interface ViolationCode {
   nameEn: string;
   description: string;
   example: string;
-  /** -1 means Admin has not configured deduction points yet */
-  points: number;
+  points: number; // Fixed default: L1=2, L2=5, L3=7, L4=10
   guidance: string;
   notifyParent: boolean;
   repeatThreshold: number;
@@ -171,13 +166,9 @@ export interface ViolationCode {
   status: 'ACTIVE' | 'DISABLED';
   version: number;
   isDemo?: boolean;
-  createdAt?: string;
-  createdBy?: string;
-  updatedAt?: string;
-  updatedBy?: string;
 }
 
-export interface TimelineEvent {
+export interface ViolationTimelineEvent {
   at: string;
   actor: string;
   label: string;
@@ -193,6 +184,8 @@ export interface ViolationRecord {
   classId: string;
   className: string;
   grade: string;
+  gradeNumber?: number;
+  educationLevel?: EducationLevel;
   homeroomTeacherId: string;
   parentUserId: string;
   violationCodeId: string;
@@ -205,10 +198,12 @@ export interface ViolationRecord {
   occurredAt: string;
   location: string;
   description: string;
-  evidenceNote: string;
-  note: string;
+  evidenceNote?: string;
+  note?: string;
   reporterId: string;
   reporterName: string;
+  reporterSubject?: string;
+  parentMessageSent?: string;
   status: ViolationStatus;
   isRepeat: boolean;
   repeatCount: number;
@@ -218,30 +213,12 @@ export interface ViolationRecord {
   parentFeedback?: string;
   schoolYearId: string;
   semester: string;
-  monthKey: string;
-  timeline?: TimelineEvent[];
+  monthKey: string; // YYYY-MM
+  timeline?: ViolationTimelineEvent[];
   isDemo?: boolean;
   createdAt?: string;
   createdBy?: string;
   updatedAt?: string;
-  updatedBy?: string;
-}
-
-export interface ScoreAdjustment {
-  id: string;
-  studentId: string;
-  studentName: string;
-  classId: string;
-  homeroomTeacherId: string;
-  parentUserId: string;
-  monthKey: string;
-  delta: number;
-  reason: string;
-  isDemo?: boolean;
-  createdAt?: string;
-  createdBy?: string;
-  updatedAt?: string;
-  updatedBy?: string;
 }
 
 export interface AlertItem {
@@ -260,9 +237,6 @@ export interface AlertItem {
   status: AlertStatus;
   isDemo?: boolean;
   createdAt?: string;
-  createdBy?: string;
-  updatedAt?: string;
-  updatedBy?: string;
 }
 
 export interface NotificationItem {
@@ -281,9 +255,6 @@ export interface NotificationItem {
   parentReply?: string;
   isDemo?: boolean;
   createdAt?: string;
-  createdBy?: string;
-  updatedAt?: string;
-  updatedBy?: string;
 }
 
 export interface InterventionItem {
@@ -306,12 +277,8 @@ export interface InterventionItem {
   dueDate: string;
   progress: number;
   status: InterventionStatus;
-  outcome: string;
+  outcome?: string;
   isDemo?: boolean;
-  createdAt?: string;
-  createdBy?: string;
-  updatedAt?: string;
-  updatedBy?: string;
 }
 
 export interface CommitmentItem {
@@ -329,35 +296,8 @@ export interface CommitmentItem {
   parentConfirmed: boolean;
   parentComment?: string;
   status: CommitmentStatus;
-  result: string;
+  result?: string;
   isDemo?: boolean;
-  createdAt?: string;
-  createdBy?: string;
-  updatedAt?: string;
-  updatedBy?: string;
-}
-
-export interface PositiveRecord {
-  id: string;
-  studentId: string;
-  studentName: string;
-  classId: string;
-  className: string;
-  homeroomTeacherId: string;
-  parentUserId: string;
-  category: PositiveCategory;
-  content: string;
-  occurredAt: string;
-  recorderId: string;
-  recorderName: string;
-  evidenceNote: string;
-  note: string;
-  monthKey: string;
-  isDemo?: boolean;
-  createdAt?: string;
-  createdBy?: string;
-  updatedAt?: string;
-  updatedBy?: string;
 }
 
 export interface AuditLogItem {
@@ -373,13 +313,13 @@ export interface AuditLogItem {
   afterSummary?: string;
   reason?: string;
   isDemo?: boolean;
-  createdAt: string;
-  createdBy: string;
+  createdAt?: string;
+  createdBy?: string;
 }
 
 export interface SystemSetting {
   id: string;
-  monthlyBaseScore: number;
+  monthlyBaseScore: number; // Always 100
   goodThreshold: number;
   adjustThreshold: number;
   warningThreshold: number;
@@ -389,62 +329,87 @@ export interface SystemSetting {
   activeSchoolYearId: string;
   activeSemester: string;
   notificationTemplate: string;
-  updatedAt?: string;
-  updatedBy?: string;
 }
 
-export type PageRoute =
-  | 'dashboard'
-  | 'violations'
-  | 'verification'
-  | 'alerts'
-  | 'positive'
-  | 'students'
-  | 'student-profile'
-  | 'classes'
-  | 'class-detail'
-  | 'interventions'
-  | 'commitments'
-  | 'violation-codes'
-  | 'scores'
-  | 'notifications'
-  | 'reports'
-  | 'ai-assistant'
-  | 'parent-portal'
-  | 'teachers'
-  | 'users'
-  | 'school-years'
-  | 'settings'
-  | 'audit-logs';
+export const QUICK_LOCATIONS = [
+  'Lớp học',
+  'Hành lang',
+  'Sân trường',
+  'Nhà ăn',
+  'Phòng chức năng',
+  'Hoạt động ngoại khóa',
+];
 
-export function clampText(value: string | undefined, maxLen: number): string {
-  return (value ?? '').trim().slice(0, maxLen);
-}
+export const PARENT_TEMPLATE_VARIABLES = [
+  { key: '{studentName}', label: 'Tên học sinh' },
+  { key: '{className}', label: 'Lớp' },
+  { key: '{violationCode}', label: 'Mã lỗi' },
+  { key: '{violationName}', label: 'Tên lỗi vi phạm' },
+  { key: '{level}', label: 'Cấp độ (1–4)' },
+  { key: '{points}', label: 'Điểm trừ' },
+  { key: '{repeatCount}', label: 'Số lần vi phạm trong tháng' },
+  { key: '{remainingScore}', label: 'Điểm văn minh còn lại' },
+  { key: '{teacherName}', label: 'Giáo viên ghi nhận' },
+  { key: '{subject}', label: 'Môn học' },
+  { key: '{time}', label: 'Thời gian' },
+];
 
-export function sanitizeId(raw: string): string {
-  const cleaned = raw.replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 64);
-  return cleaned.length > 0 ? cleaned : `id-${Date.now()}`;
+export function renderParentMessageTemplate(
+  template: string,
+  vars: {
+    studentName: string;
+    className: string;
+    violationCode: string;
+    violationName: string;
+    level: number;
+    points: number;
+    repeatCount: number;
+    remainingScore: number;
+    teacherName: string;
+    subject: string;
+    time: string;
+  },
+): string {
+  return template
+    .replaceAll('{studentName}', vars.studentName)
+    .replaceAll('{className}', vars.className)
+    .replaceAll('{violationCode}', vars.violationCode)
+    .replaceAll('{violationName}', vars.violationName)
+    .replaceAll('{level}', String(vars.level))
+    .replaceAll('{points}', String(vars.points))
+    .replaceAll('{repeatCount}', String(vars.repeatCount))
+    .replaceAll('{remainingScore}', String(vars.remainingScore))
+    .replaceAll('{teacherName}', vars.teacherName)
+    .replaceAll('{subject}', vars.subject || 'Giáo dục')
+    .replaceAll('{time}', vars.time);
 }
 
 export function getCurrentMonthKey(): string {
   const d = new Date();
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  return `${y}-${m}`;
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+export function getWeekOfMonth(isoDate: string): number {
+  const d = new Date(isoDate);
+  if (Number.isNaN(d.getTime())) return 1;
+  return Math.min(4, Math.max(1, Math.ceil(d.getDate() / 7)));
 }
 
 export function getScoreTier(
   score: number,
   settings: Pick<SystemSetting, 'goodThreshold' | 'adjustThreshold' | 'warningThreshold'>,
 ): { label: string; tone: 'success' | 'info' | 'warning' | 'danger' } {
-  if (score >= settings.goodThreshold) {
-    return { label: 'Tốt', tone: 'success' };
-  }
-  if (score >= settings.adjustThreshold) {
-    return { label: 'Cần điều chỉnh', tone: 'info' };
-  }
-  if (score >= settings.warningThreshold) {
-    return { label: 'Cảnh báo', tone: 'warning' };
-  }
-  return { label: 'Đặc biệt cần quan tâm', tone: 'danger' };
+  if (score >= settings.goodThreshold) return { label: 'Văn minh tốt', tone: 'success' };
+  if (score >= settings.adjustThreshold) return { label: 'Cần nhắc nhở', tone: 'info' };
+  if (score >= settings.warningThreshold) return { label: 'Cảnh báo', tone: 'warning' };
+  return { label: 'Cần phối hợp gấp', tone: 'danger' };
+}
+
+export function sanitizeId(input: string): string {
+  return input.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 120) || `id-${Date.now()}`;
+}
+
+export function clampText(input: string | undefined, max: number): string {
+  if (!input) return '';
+  return input.trim().slice(0, max);
 }
