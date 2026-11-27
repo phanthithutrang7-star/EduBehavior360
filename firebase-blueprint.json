@@ -1,0 +1,476 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "User account and RBAC profile. Strictly private to owner or admin.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "role": { "type": "string", "enum": ["ADMIN", "GVCN", "GVBM", "PARENT"] },
+        "homeroomClassId": { "type": "string", "maxLength": 128 },
+        "subject": { "type": "string", "maxLength": 80 },
+        "studentIds": { "type": "array", "description": "Bounded up to 10 linked student IDs for parents" },
+        "status": { "type": "string", "enum": ["ACTIVE", "LOCKED"] },
+        "isDemo": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["uid", "displayName", "email", "role", "status", "createdAt", "createdBy", "updatedAt", "updatedBy"]
+    },
+    "AdminRegistry": {
+      "title": "AdminRegistry",
+      "description": "Trusted list of admin user UIDs.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "grantedAt": { "type": "string", "format": "date-time" },
+        "grantedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["uid", "grantedAt", "grantedBy"]
+    },
+    "SchoolYear": {
+      "title": "SchoolYear",
+      "description": "Academic year and semesters configuration.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "startDate": { "type": "string", "maxLength": 20 },
+        "endDate": { "type": "string", "maxLength": 20 },
+        "status": { "type": "string", "enum": ["ACTIVE", "ARCHIVED", "UPCOMING"] },
+        "semesters": { "type": "array", "description": "Bounded up to 4 semester definitions" },
+        "isDemo": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["code", "name", "startDate", "endDate", "status", "createdAt", "createdBy", "updatedAt", "updatedBy"]
+    },
+    "ClassRoom": {
+      "title": "ClassRoom",
+      "description": "School class entity.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "grade": { "type": "string", "minLength": 1, "maxLength": 16 },
+        "homeroomTeacherId": { "type": "string", "maxLength": 128 },
+        "homeroomTeacherName": { "type": "string", "maxLength": 120 },
+        "schoolYearId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["ACTIVE", "ARCHIVED"] },
+        "isDemo": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["code", "name", "grade", "homeroomTeacherId", "homeroomTeacherName", "schoolYearId", "status", "createdAt", "createdBy", "updatedAt", "updatedBy"]
+    },
+    "Teacher": {
+      "title": "Teacher",
+      "description": "Teacher public institutional directory entry (no private PII).",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["ADMIN", "GVCN", "GVBM"] },
+        "subject": { "type": "string", "maxLength": 80 },
+        "homeroomClassId": { "type": "string", "maxLength": 128 },
+        "homeroomClassName": { "type": "string", "maxLength": 64 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["ACTIVE", "INACTIVE"] },
+        "isDemo": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["code", "fullName", "role", "subject", "status", "createdAt", "createdBy", "updatedAt", "updatedBy"]
+    },
+    "Student": {
+      "title": "Student",
+      "description": "Student behavioral profile (no personal email/phone in root doc).",
+      "type": "object",
+      "properties": {
+        "studentCode": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "classId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "className": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "grade": { "type": "string", "minLength": 1, "maxLength": 16 },
+        "homeroomTeacherId": { "type": "string", "maxLength": 128 },
+        "homeroomTeacherName": { "type": "string", "maxLength": 120 },
+        "parentUserId": { "type": "string", "maxLength": 128 },
+        "parentName": { "type": "string", "maxLength": 120 },
+        "schoolYearId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["ACTIVE", "TRANSFERRED", "INACTIVE"] },
+        "previousMonthScore": { "type": "number" },
+        "isDemo": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["studentCode", "fullName", "classId", "className", "grade", "homeroomTeacherId", "parentUserId", "schoolYearId", "status", "createdAt", "createdBy", "updatedAt", "updatedBy"]
+    },
+    "StudentContact": {
+      "title": "StudentContact",
+      "description": "Isolated PII subcollection for student and parent contact emails.",
+      "type": "object",
+      "properties": {
+        "studentEmail": { "type": "string", "maxLength": 160 },
+        "parentEmail": { "type": "string", "maxLength": 160 },
+        "parentPhone": { "type": "string", "maxLength": 32 },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["updatedAt", "updatedBy"]
+    },
+    "ViolationCode": {
+      "title": "ViolationCode",
+      "description": "Standardized behavior code catalog entry.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "level": { "type": "number" },
+        "groupCode": { "type": "string", "maxLength": 32 },
+        "groupName": { "type": "string", "maxLength": 120 },
+        "nameVi": { "type": "string", "minLength": 2, "maxLength": 240 },
+        "nameEn": { "type": "string", "maxLength": 240 },
+        "description": { "type": "string", "maxLength": 600 },
+        "example": { "type": "string", "maxLength": 400 },
+        "points": { "type": "number", "description": "Nullable (-1 represents unconfigured by Admin)" },
+        "guidance": { "type": "string", "maxLength": 500 },
+        "notifyParent": { "type": "boolean" },
+        "repeatThreshold": { "type": "number" },
+        "repeatWindowDays": { "type": "number" },
+        "status": { "type": "string", "enum": ["ACTIVE", "DISABLED"] },
+        "version": { "type": "number" },
+        "isDemo": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["code", "level", "groupName", "nameVi", "status", "createdAt", "createdBy", "updatedAt", "updatedBy"]
+    },
+    "ViolationRecord": {
+      "title": "ViolationRecord",
+      "description": "Individual student behavior incident record.",
+      "type": "object",
+      "properties": {
+        "recordCode": { "type": "string", "maxLength": 32 },
+        "studentId": { "type": "string", "maxLength": 128 },
+        "studentCode": { "type": "string", "maxLength": 32 },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "classId": { "type": "string", "maxLength": 128 },
+        "className": { "type": "string", "maxLength": 64 },
+        "grade": { "type": "string", "maxLength": 16 },
+        "homeroomTeacherId": { "type": "string", "maxLength": 128 },
+        "parentUserId": { "type": "string", "maxLength": 128 },
+        "violationCodeId": { "type": "string", "maxLength": 128 },
+        "violationCode": { "type": "string", "maxLength": 32 },
+        "violationNameVi": { "type": "string", "maxLength": 240 },
+        "violationNameEn": { "type": "string", "maxLength": 240 },
+        "level": { "type": "number" },
+        "groupName": { "type": "string", "maxLength": 120 },
+        "pointsDeducted": { "type": "number" },
+        "occurredAt": { "type": "string", "maxLength": 40 },
+        "location": { "type": "string", "maxLength": 100 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "evidenceNote": { "type": "string", "maxLength": 400 },
+        "note": { "type": "string", "maxLength": 500 },
+        "reporterId": { "type": "string", "maxLength": 128 },
+        "reporterName": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["PENDING_VERIFICATION", "VERIFIED", "ADJUSTED", "EXPLANATION_REQUESTED", "CANCELLED"] },
+        "isRepeat": { "type": "boolean" },
+        "repeatCount": { "type": "number" },
+        "verifiedBy": { "type": "string", "maxLength": 120 },
+        "adjustReason": { "type": "string", "maxLength": 500 },
+        "studentExplanation": { "type": "string", "maxLength": 800 },
+        "parentFeedback": { "type": "string", "maxLength": 800 },
+        "schoolYearId": { "type": "string", "maxLength": 128 },
+        "semester": { "type": "string", "maxLength": 20 },
+        "monthKey": { "type": "string", "maxLength": 10 },
+        "isDemo": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["recordCode", "studentId", "studentName", "classId", "homeroomTeacherId", "parentUserId", "violationCodeId", "violationCode", "level", "pointsDeducted", "occurredAt", "location", "reporterId", "status", "monthKey", "createdAt", "createdBy", "updatedAt", "updatedBy"]
+    },
+    "ScoreAdjustment": {
+      "title": "ScoreAdjustment",
+      "description": "Authorized adjustment to a student's monthly behavior score.",
+      "type": "object",
+      "properties": {
+        "studentId": { "type": "string", "maxLength": 128 },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "classId": { "type": "string", "maxLength": 128 },
+        "homeroomTeacherId": { "type": "string", "maxLength": 128 },
+        "parentUserId": { "type": "string", "maxLength": 128 },
+        "monthKey": { "type": "string", "maxLength": 10 },
+        "delta": { "type": "number" },
+        "reason": { "type": "string", "minLength": 3, "maxLength": 500 },
+        "isDemo": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["studentId", "classId", "homeroomTeacherId", "parentUserId", "monthKey", "delta", "reason", "createdAt", "createdBy", "updatedAt", "updatedBy"]
+    },
+    "Alert": {
+      "title": "Alert",
+      "description": "Data-driven educational support alert.",
+      "type": "object",
+      "properties": {
+        "studentId": { "type": "string", "maxLength": 128 },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "classId": { "type": "string", "maxLength": 128 },
+        "className": { "type": "string", "maxLength": 64 },
+        "homeroomTeacherId": { "type": "string", "maxLength": 128 },
+        "parentUserId": { "type": "string", "maxLength": 128 },
+        "type": { "type": "string", "maxLength": 64 },
+        "severity": { "type": "string", "enum": ["INFO", "WARNING", "HIGH", "CRITICAL"] },
+        "reason": { "type": "string", "maxLength": 500 },
+        "suggestedAction": { "type": "string", "maxLength": 500 },
+        "assigneeName": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["OPEN", "IN_PROGRESS", "RESOLVED"] },
+        "isDemo": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["studentId", "studentName", "classId", "homeroomTeacherId", "parentUserId", "type", "severity", "reason", "status", "createdAt", "createdBy", "updatedAt", "updatedBy"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "Internal and parent notifications.",
+      "type": "object",
+      "properties": {
+        "recipientId": { "type": "string", "maxLength": 128 },
+        "recipientRole": { "type": "string", "enum": ["ADMIN", "GVCN", "GVBM", "PARENT"] },
+        "recipientName": { "type": "string", "maxLength": 120 },
+        "studentId": { "type": "string", "maxLength": 128 },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "classId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 200 },
+        "body": { "type": "string", "maxLength": 1000 },
+        "coordinationNote": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["PENDING", "SENT", "DELIVERED", "READ", "FAILED"] },
+        "parentAcknowledged": { "type": "boolean" },
+        "parentReply": { "type": "string", "maxLength": 800 },
+        "isDemo": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["recipientId", "recipientRole", "title", "body", "status", "createdAt", "createdBy", "updatedAt", "updatedBy"]
+    },
+    "Intervention": {
+      "title": "Intervention",
+      "description": "Reminder, parent communication, or educational support plan.",
+      "type": "object",
+      "properties": {
+        "category": { "type": "string", "enum": ["REMINDER", "PARENT_MEETING", "SUPPORT_PLAN"] },
+        "studentId": { "type": "string", "maxLength": 128 },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "classId": { "type": "string", "maxLength": 128 },
+        "className": { "type": "string", "maxLength": 64 },
+        "homeroomTeacherId": { "type": "string", "maxLength": 128 },
+        "parentUserId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 200 },
+        "issue": { "type": "string", "maxLength": 600 },
+        "goal": { "type": "string", "maxLength": 500 },
+        "actions": { "type": "string", "maxLength": 800 },
+        "channel": { "type": "string", "maxLength": 64 },
+        "parentOpinion": { "type": "string", "maxLength": 600 },
+        "ownerName": { "type": "string", "maxLength": 120 },
+        "startDate": { "type": "string", "maxLength": 20 },
+        "dueDate": { "type": "string", "maxLength": 20 },
+        "progress": { "type": "number" },
+        "status": { "type": "string", "enum": ["PLANNED", "IN_PROGRESS", "COMPLETED", "NEEDS_REVIEW"] },
+        "outcome": { "type": "string", "maxLength": 600 },
+        "isDemo": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["category", "studentId", "studentName", "classId", "homeroomTeacherId", "parentUserId", "title", "status", "progress", "createdAt", "createdBy", "updatedAt", "updatedBy"]
+    },
+    "Commitment": {
+      "title": "Commitment",
+      "description": "Student-teacher-parent behavior growth commitment.",
+      "type": "object",
+      "properties": {
+        "studentId": { "type": "string", "maxLength": 128 },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "classId": { "type": "string", "maxLength": 128 },
+        "className": { "type": "string", "maxLength": 64 },
+        "homeroomTeacherId": { "type": "string", "maxLength": 128 },
+        "parentUserId": { "type": "string", "maxLength": 128 },
+        "content": { "type": "string", "maxLength": 1000 },
+        "createdDate": { "type": "string", "maxLength": 20 },
+        "dueDate": { "type": "string", "maxLength": 20 },
+        "participants": { "type": "string", "maxLength": 240 },
+        "parentConfirmed": { "type": "boolean" },
+        "parentComment": { "type": "string", "maxLength": 600 },
+        "status": { "type": "string", "enum": ["ACTIVE", "COMPLETED", "OVERDUE", "REVIEWED"] },
+        "result": { "type": "string", "maxLength": 500 },
+        "isDemo": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["studentId", "studentName", "classId", "homeroomTeacherId", "parentUserId", "content", "createdDate", "dueDate", "status", "createdAt", "createdBy", "updatedAt", "updatedBy"]
+    },
+    "PositiveRecord": {
+      "title": "PositiveRecord",
+      "description": "Positive behavior and student growth recognition.",
+      "type": "object",
+      "properties": {
+        "studentId": { "type": "string", "maxLength": 128 },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "classId": { "type": "string", "maxLength": 128 },
+        "className": { "type": "string", "maxLength": 64 },
+        "homeroomTeacherId": { "type": "string", "maxLength": 128 },
+        "parentUserId": { "type": "string", "maxLength": 128 },
+        "category": { "type": "string", "maxLength": 80 },
+        "content": { "type": "string", "maxLength": 800 },
+        "occurredAt": { "type": "string", "maxLength": 40 },
+        "recorderId": { "type": "string", "maxLength": 128 },
+        "recorderName": { "type": "string", "maxLength": 120 },
+        "evidenceNote": { "type": "string", "maxLength": 400 },
+        "note": { "type": "string", "maxLength": 400 },
+        "monthKey": { "type": "string", "maxLength": 10 },
+        "isDemo": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["studentId", "studentName", "classId", "homeroomTeacherId", "parentUserId", "category", "content", "occurredAt", "recorderId", "monthKey", "createdAt", "createdBy", "updatedAt", "updatedBy"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable system audit trail.",
+      "type": "object",
+      "properties": {
+        "actorId": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "actorRole": { "type": "string", "maxLength": 32 },
+        "action": { "type": "string", "maxLength": 80 },
+        "objectType": { "type": "string", "maxLength": 64 },
+        "objectId": { "type": "string", "maxLength": 128 },
+        "objectLabel": { "type": "string", "maxLength": 200 },
+        "beforeSummary": { "type": "string", "maxLength": 500 },
+        "afterSummary": { "type": "string", "maxLength": 500 },
+        "reason": { "type": "string", "maxLength": 500 },
+        "isDemo": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["actorId", "actorName", "actorRole", "action", "objectType", "objectId", "createdAt", "createdBy"]
+    },
+    "SystemSetting": {
+      "title": "SystemSetting",
+      "description": "Global school behavior score and notification configuration.",
+      "type": "object",
+      "properties": {
+        "monthlyBaseScore": { "type": "number" },
+        "goodThreshold": { "type": "number" },
+        "adjustThreshold": { "type": "number" },
+        "warningThreshold": { "type": "number" },
+        "repeatWindowDays": { "type": "number" },
+        "repeatThresholdCount": { "type": "number" },
+        "requireVerifyForSevereNotify": { "type": "boolean" },
+        "activeSchoolYearId": { "type": "string", "maxLength": 128 },
+        "activeSemester": { "type": "string", "maxLength": 20 },
+        "notificationTemplate": { "type": "string", "maxLength": 800 },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["monthlyBaseScore", "goodThreshold", "adjustThreshold", "warningThreshold", "updatedAt", "updatedBy"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Private user RBAC accounts."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRegistry" },
+      "description": "Trusted admin UID registry."
+    },
+    "/schoolYears/{yearId}": {
+      "schema": { "$ref": "#/entities/SchoolYear" },
+      "description": "Academic years and semesters."
+    },
+    "/classes/{classId}": {
+      "schema": { "$ref": "#/entities/ClassRoom" },
+      "description": "Classes and homeroom assignments."
+    },
+    "/teachers/{teacherId}": {
+      "schema": { "$ref": "#/entities/Teacher" },
+      "description": "Institutional teacher directory."
+    },
+    "/students/{studentId}": {
+      "schema": { "$ref": "#/entities/Student" },
+      "description": "Student behavior profiles."
+    },
+    "/students/{studentId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/StudentContact" },
+      "description": "Isolated PII contact details for students and parents."
+    },
+    "/violationCodes/{codeId}": {
+      "schema": { "$ref": "#/entities/ViolationCode" },
+      "description": "Standardized behavior code catalog."
+    },
+    "/violationRecords/{recordId}": {
+      "schema": { "$ref": "#/entities/ViolationRecord" },
+      "description": "Behavior incident records."
+    },
+    "/scoreAdjustments/{adjId}": {
+      "schema": { "$ref": "#/entities/ScoreAdjustment" },
+      "description": "Authorized score adjustment records."
+    },
+    "/alerts/{alertId}": {
+      "schema": { "$ref": "#/entities/Alert" },
+      "description": "Educational support alerts."
+    },
+    "/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "Internal and parent notifications."
+    },
+    "/interventions/{itemId}": {
+      "schema": { "$ref": "#/entities/Intervention" },
+      "description": "Reminders, parent meetings, and support plans."
+    },
+    "/commitments/{commitId}": {
+      "schema": { "$ref": "#/entities/Commitment" },
+      "description": "Student growth commitments."
+    },
+    "/positiveRecords/{posId}": {
+      "schema": { "$ref": "#/entities/PositiveRecord" },
+      "description": "Positive behavior recognitions."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable audit trail."
+    },
+    "/systemSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/SystemSetting" },
+      "description": "Global system configuration."
+    }
+  }
+}

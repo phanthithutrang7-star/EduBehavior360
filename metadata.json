@@ -1,0 +1,6 @@
+{
+  "name": "EduBehavior 360",
+  "description": "Hệ thống quản lý, theo dõi, phân tích và hỗ trợ phát triển hành vi học sinh toàn diện — kết nối Nhà trường, Giáo viên và Phụ huynh.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

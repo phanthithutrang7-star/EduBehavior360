@@ -1,0 +1,825 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 1: Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // GLOBAL HARDENED PRIMITIVES
+    // =========================================================================
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrapAdmin() {
+      return isVerified() && request.auth.token.email == 'phanthithutrang7@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin() || (
+        isVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOptStr(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptBool(data, key) {
+      return !(key in data) || data[key] is bool;
+    }
+
+    function isOptNum(data, key, minVal, maxVal) {
+      return !(key in data) || (data[key] is number && data[key] >= minVal && data[key] <= maxVal);
+    }
+
+    function isValidStringList(listVal, maxItems) {
+      return listVal is list && listVal.size() <= maxItems && (listVal.size() == 0 || listVal[0] is string);
+    }
+
+    function getUserRole() {
+      return exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role
+        : '';
+    }
+
+    function isStaff() {
+      return isAdmin() || (isVerified() && getUserRole() in ['ADMIN', 'GVCN', 'GVBM']);
+    }
+
+    // =========================================================================
+    // VALIDATION BLUEPRINTS (Pillar 2: Anti-Update-Gap)
+    // =========================================================================
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'role', 'status', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'role', 'homeroomClassId', 'subject', 'studentIds', 'status', 'isDemo', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
+        && isValidId(data.uid)
+        && isStr(data.displayName, 1, 120)
+        && isStr(data.email, 3, 160)
+        && data.role in ['ADMIN', 'GVCN', 'GVBM', 'PARENT']
+        && data.status in ['ACTIVE', 'LOCKED']
+        && isOptStr(data, 'homeroomClassId', 128)
+        && isOptStr(data, 'subject', 80)
+        && (!('studentIds' in data) || isValidStringList(data.studentIds, 10))
+        && isOptBool(data, 'isDemo')
+        && isStr(data.createdBy, 1, 128)
+        && isStr(data.updatedBy, 1, 128);
+    }
+
+    function isValidAdminRegistry(data) {
+      return data.keys().hasAll(['uid', 'grantedAt', 'grantedBy'])
+        && data.keys().hasOnly(['uid', 'grantedAt', 'grantedBy'])
+        && isValidId(data.uid)
+        && isStr(data.grantedBy, 1, 128);
+    }
+
+    function isValidSchoolYear(data) {
+      return data.keys().hasAll(['code', 'name', 'startDate', 'endDate', 'status', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
+        && data.keys().hasOnly(['code', 'name', 'startDate', 'endDate', 'status', 'semesters', 'isDemo', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
+        && isStr(data.code, 2, 32)
+        && isStr(data.name, 2, 100)
+        && isStr(data.startDate, 4, 20)
+        && isStr(data.endDate, 4, 20)
+        && data.status in ['ACTIVE', 'ARCHIVED', 'UPCOMING']
+        && (!('semesters' in data) || (data.semesters is list && data.semesters.size() <= 4))
+        && isOptBool(data, 'isDemo')
+        && isStr(data.createdBy, 1, 128)
+        && isStr(data.updatedBy, 1, 128);
+    }
+
+    function isValidClassRoom(data) {
+      return data.keys().hasAll(['code', 'name', 'grade', 'homeroomTeacherId', 'homeroomTeacherName', 'schoolYearId', 'status', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
+        && data.keys().hasOnly(['code', 'name', 'grade', 'homeroomTeacherId', 'homeroomTeacherName', 'schoolYearId', 'status', 'isDemo', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
+        && isStr(data.code, 1, 32)
+        && isStr(data.name, 1, 64)
+        && isStr(data.grade, 1, 16)
+        && isStr(data.homeroomTeacherId, 1, 128)
+        && isStr(data.homeroomTeacherName, 1, 120)
+        && isStr(data.schoolYearId, 1, 128)
+        && data.status in ['ACTIVE', 'ARCHIVED']
+        && isOptBool(data, 'isDemo')
+        && isStr(data.createdBy, 1, 128)
+        && isStr(data.updatedBy, 1, 128);
+    }
+
+    function isValidTeacher(data) {
+      return data.keys().hasAll(['code', 'fullName', 'role', 'subject', 'status', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
+        && data.keys().hasOnly(['code', 'fullName', 'role', 'subject', 'homeroomClassId', 'homeroomClassName', 'userId', 'status', 'isDemo', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
+        && isStr(data.code, 1, 32)
+        && isStr(data.fullName, 1, 120)
+        && data.role in ['ADMIN', 'GVCN', 'GVBM']
+        && isStr(data.subject, 1, 80)
+        && isOptStr(data, 'homeroomClassId', 128)
+        && isOptStr(data, 'homeroomClassName', 64)
+        && isOptStr(data, 'userId', 128)
+        && data.status in ['ACTIVE', 'INACTIVE']
+        && isOptBool(data, 'isDemo')
+        && isStr(data.createdBy, 1, 128)
+        && isStr(data.updatedBy, 1, 128);
+    }
+
+    function isValidStudent(data) {
+      return data.keys().hasAll(['studentCode', 'fullName', 'classId', 'className', 'grade', 'homeroomTeacherId', 'parentUserId', 'schoolYearId', 'status', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
+        && data.keys().hasOnly(['studentCode', 'fullName', 'classId', 'className', 'grade', 'homeroomTeacherId', 'homeroomTeacherName', 'parentUserId', 'parentName', 'schoolYearId', 'status', 'previousMonthScore', 'isDemo', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
+        && isStr(data.studentCode, 2, 32)
+        && isStr(data.fullName, 2, 120)
+        && isStr(data.classId, 1, 128)
+        && isStr(data.className, 1, 64)
+        && isStr(data.grade, 1, 16)
+        && isStr(data.homeroomTeacherId, 1, 128)
+        && isOptStr(data, 'homeroomTeacherName', 120)
+        && isStr(data.parentUserId, 1, 128)
+        && isOptStr(data, 'parentName', 120)
+        && isStr(data.schoolYearId, 1, 128)
+        && data.status in ['ACTIVE', 'TRANSFERRED', 'INACTIVE']
+        && isOptNum(data, 'previousMonthScore', 0, 100)
+        && isOptBool(data, 'isDemo')
+        && isStr(data.createdBy, 1, 128)
+        && isStr(data.updatedBy, 1, 128);
+    }
+
+    function isValidStudentContact(data) {
+      return data.keys().hasAll(['updatedAt', 'updatedBy'])
+        && data.keys().hasOnly(['studentEmail', 'parentEmail', 'parentPhone', 'updatedAt', 'updatedBy'])
+        && isOptStr(data, 'studentEmail', 160)
+        && isOptStr(data, 'parentEmail', 160)
+        && isOptStr(data, 'parentPhone', 32)
+        && isStr(data.updatedBy, 1, 128);
+    }
+
+    function isValidViolationCode(data) {
+      return data.keys().hasAll(['code', 'level', 'groupName', 'nameVi', 'status', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
+        && data.keys().hasOnly(['code', 'level', 'groupCode', 'groupName', 'nameVi', 'nameEn', 'description', 'example', 'points', 'guidance', 'notifyParent', 'repeatThreshold', 'repeatWindowDays', 'status', 'version', 'isDemo', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
+        && isStr(data.code, 2, 32)
+        && data.level is number && data.level >= 1 && data.level <= 4
+        && isOptStr(data, 'groupCode', 32)
+        && isStr(data.groupName, 2, 120)
+        && isStr(data.nameVi, 2, 240)
+        && isOptStr(data, 'nameEn', 240)
+        && isOptStr(data, 'description', 600)
+        && isOptStr(data, 'example', 400)
+        && isOptNum(data, 'points', -1, 100)
+        && isOptStr(data, 'guidance', 500)
+        && isOptBool(data, 'notifyParent')
+        && isOptNum(data, 'repeatThreshold', 1, 20)
+        && isOptNum(data, 'repeatWindowDays', 1, 365)
+        && data.status in ['ACTIVE', 'DISABLED']
+        && isOptNum(data, 'version', 1, 1000)
+        && isOptBool(data, 'isDemo')
+        && isStr(data.createdBy, 1, 128)
+        && isStr(data.updatedBy, 1, 128);
+    }
+
+    function isValidViolationRecord(data) {
+      return data.keys().hasAll(['recordCode', 'studentId', 'studentName', 'classId', 'homeroomTeacherId', 'parentUserId', 'violationCodeId', 'violationCode', 'level', 'pointsDeducted', 'occurredAt', 'location', 'reporterId', 'status', 'monthKey', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
+        && data.keys().hasOnly(['recordCode', 'studentId', 'studentCode', 'studentName', 'classId', 'className', 'grade', 'homeroomTeacherId', 'parentUserId', 'violationCodeId', 'violationCode', 'violationNameVi', 'violationNameEn', 'level', 'groupName', 'pointsDeducted', 'occurredAt', 'location', 'description', 'evidenceNote', 'note', 'reporterId', 'reporterName', 'status', 'isRepeat', 'repeatCount', 'verifiedBy', 'adjustReason', 'studentExplanation', 'parentFeedback', 'schoolYearId', 'semester', 'monthKey', 'isDemo', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
+        && isStr(data.recordCode, 2, 32)
+        && isStr(data.studentId, 1, 128)
+        && isOptStr(data, 'studentCode', 32)
+        && isStr(data.studentName, 1, 120)
+        && isStr(data.classId, 1, 128)
+        && isOptStr(data, 'className', 64)
+        && isOptStr(data, 'grade', 16)
+        && isStr(data.homeroomTeacherId, 1, 128)
+        && isStr(data.parentUserId, 1, 128)
+        && isStr(data.violationCodeId, 1, 128)
+        && isStr(data.violationCode, 2, 32)
+        && isOptStr(data, 'violationNameVi', 240)
+        && isOptStr(data, 'violationNameEn', 240)
+        && data.level is number && data.level >= 1 && data.level <= 4
+        && isOptStr(data, 'groupName', 120)
+        && data.pointsDeducted is number && data.pointsDeducted >= 0 && data.pointsDeducted <= 100
+        && isStr(data.occurredAt, 4, 40)
+        && isStr(data.location, 1, 100)
+        && isOptStr(data, 'description', 1000)
+        && isOptStr(data, 'evidenceNote', 400)
+        && isOptStr(data, 'note', 500)
+        && isStr(data.reporterId, 1, 128)
+        && isOptStr(data, 'reporterName', 120)
+        && data.status in ['PENDING_VERIFICATION', 'VERIFIED', 'ADJUSTED', 'EXPLANATION_REQUESTED', 'CANCELLED']
+        && isOptBool(data, 'isRepeat')
+        && isOptNum(data, 'repeatCount', 0, 100)
+        && isOptStr(data, 'verifiedBy', 120)
+        && isOptStr(data, 'adjustReason', 500)
+        && isOptStr(data, 'studentExplanation', 800)
+        && isOptStr(data, 'parentFeedback', 800)
+        && isOptStr(data, 'schoolYearId', 128)
+        && isOptStr(data, 'semester', 20)
+        && isStr(data.monthKey, 6, 10)
+        && isOptBool(data, 'isDemo')
+        && isStr(data.createdBy, 1, 128)
+        && isStr(data.updatedBy, 1, 128);
+    }
+
+    function isValidScoreAdjustment(data) {
+      return data.keys().hasAll(['studentId', 'classId', 'homeroomTeacherId', 'parentUserId', 'monthKey', 'delta', 'reason', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
+        && data.keys().hasOnly(['studentId', 'studentName', 'classId', 'homeroomTeacherId', 'parentUserId', 'monthKey', 'delta', 'reason', 'isDemo', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
+        && isStr(data.studentId, 1, 128)
+        && isOptStr(data, 'studentName', 120)
+        && isStr(data.classId, 1, 128)
+        && isStr(data.homeroomTeacherId, 1, 128)
+        && isStr(data.parentUserId, 1, 128)
+        && isStr(data.monthKey, 6, 10)
+        && data.delta is number && data.delta >= -50 && data.delta <= 50
+        && isStr(data.reason, 3, 500)
+        && isOptBool(data, 'isDemo')
+        && isStr(data.createdBy, 1, 128)
+        && isStr(data.updatedBy, 1, 128);
+    }
+
+    function isValidAlert(data) {
+      return data.keys().hasAll(['studentId', 'studentName', 'classId', 'homeroomTeacherId', 'parentUserId', 'type', 'severity', 'reason', 'status', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
+        && data.keys().hasOnly(['studentId', 'studentName', 'classId', 'className', 'homeroomTeacherId', 'parentUserId', 'type', 'severity', 'reason', 'suggestedAction', 'assigneeName', 'status', 'isDemo', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
+        && isStr(data.studentId, 1, 128)
+        && isStr(data.studentName, 1, 120)
+        && isStr(data.classId, 1, 128)
+        && isOptStr(data, 'className', 64)
+        && isStr(data.homeroomTeacherId, 1, 128)
+        && isStr(data.parentUserId, 1, 128)
+        && isStr(data.type, 2, 64)
+        && data.severity in ['INFO', 'WARNING', 'HIGH', 'CRITICAL']
+        && isStr(data.reason, 2, 500)
+        && isOptStr(data, 'suggestedAction', 500)
+        && isOptStr(data, 'assigneeName', 120)
+        && data.status in ['OPEN', 'IN_PROGRESS', 'RESOLVED']
+        && isOptBool(data, 'isDemo')
+        && isStr(data.createdBy, 1, 128)
+        && isStr(data.updatedBy, 1, 128);
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['recipientId', 'recipientRole', 'title', 'body', 'status', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
+        && data.keys().hasOnly(['recipientId', 'recipientRole', 'recipientName', 'studentId', 'studentName', 'classId', 'title', 'body', 'coordinationNote', 'status', 'parentAcknowledged', 'parentReply', 'isDemo', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
+        && isStr(data.recipientId, 1, 128)
+        && data.recipientRole in ['ADMIN', 'GVCN', 'GVBM', 'PARENT']
+        && isOptStr(data, 'recipientName', 120)
+        && isOptStr(data, 'studentId', 128)
+        && isOptStr(data, 'studentName', 120)
+        && isOptStr(data, 'classId', 128)
+        && isStr(data.title, 2, 200)
+        && isStr(data.body, 2, 1000)
+        && isOptStr(data, 'coordinationNote', 500)
+        && data.status in ['PENDING', 'SENT', 'DELIVERED', 'READ', 'FAILED']
+        && isOptBool(data, 'parentAcknowledged')
+        && isOptStr(data, 'parentReply', 800)
+        && isOptBool(data, 'isDemo')
+        && isStr(data.createdBy, 1, 128)
+        && isStr(data.updatedBy, 1, 128);
+    }
+
+    function isValidIntervention(data) {
+      return data.keys().hasAll(['category', 'studentId', 'studentName', 'classId', 'homeroomTeacherId', 'parentUserId', 'title', 'status', 'progress', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
+        && data.keys().hasOnly(['category', 'studentId', 'studentName', 'classId', 'className', 'homeroomTeacherId', 'parentUserId', 'title', 'issue', 'goal', 'actions', 'channel', 'parentOpinion', 'ownerName', 'startDate', 'dueDate', 'progress', 'status', 'outcome', 'isDemo', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
+        && data.category in ['REMINDER', 'PARENT_MEETING', 'SUPPORT_PLAN']
+        && isStr(data.studentId, 1, 128)
+        && isStr(data.studentName, 1, 120)
+        && isStr(data.classId, 1, 128)
+        && isOptStr(data, 'className', 64)
+        && isStr(data.homeroomTeacherId, 1, 128)
+        && isStr(data.parentUserId, 1, 128)
+        && isStr(data.title, 2, 200)
+        && isOptStr(data, 'issue', 600)
+        && isOptStr(data, 'goal', 500)
+        && isOptStr(data, 'actions', 800)
+        && isOptStr(data, 'channel', 64)
+        && isOptStr(data, 'parentOpinion', 600)
+        && isOptStr(data, 'ownerName', 120)
+        && isOptStr(data, 'startDate', 20)
+        && isOptStr(data, 'dueDate', 20)
+        && data.progress is number && data.progress >= 0 && data.progress <= 100
+        && data.status in ['PLANNED', 'IN_PROGRESS', 'COMPLETED', 'NEEDS_REVIEW']
+        && isOptStr(data, 'outcome', 600)
+        && isOptBool(data, 'isDemo')
+        && isStr(data.createdBy, 1, 128)
+        && isStr(data.updatedBy, 1, 128);
+    }
+
+    function isValidCommitment(data) {
+      return data.keys().hasAll(['studentId', 'studentName', 'classId', 'homeroomTeacherId', 'parentUserId', 'content', 'createdDate', 'dueDate', 'status', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
+        && data.keys().hasOnly(['studentId', 'studentName', 'classId', 'className', 'homeroomTeacherId', 'parentUserId', 'content', 'createdDate', 'dueDate', 'participants', 'parentConfirmed', 'parentComment', 'status', 'result', 'isDemo', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
+        && isStr(data.studentId, 1, 128)
+        && isStr(data.studentName, 1, 120)
+        && isStr(data.classId, 1, 128)
+        && isOptStr(data, 'className', 64)
+        && isStr(data.homeroomTeacherId, 1, 128)
+        && isStr(data.parentUserId, 1, 128)
+        && isStr(data.content, 3, 1000)
+        && isStr(data.createdDate, 4, 20)
+        && isStr(data.dueDate, 4, 20)
+        && isOptStr(data, 'participants', 240)
+        && isOptBool(data, 'parentConfirmed')
+        && isOptStr(data, 'parentComment', 600)
+        && data.status in ['ACTIVE', 'COMPLETED', 'OVERDUE', 'REVIEWED']
+        && isOptStr(data, 'result', 500)
+        && isOptBool(data, 'isDemo')
+        && isStr(data.createdBy, 1, 128)
+        && isStr(data.updatedBy, 1, 128);
+    }
+
+    function isValidPositiveRecord(data) {
+      return data.keys().hasAll(['studentId', 'studentName', 'classId', 'homeroomTeacherId', 'parentUserId', 'category', 'content', 'occurredAt', 'recorderId', 'monthKey', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
+        && data.keys().hasOnly(['studentId', 'studentName', 'classId', 'className', 'homeroomTeacherId', 'parentUserId', 'category', 'content', 'occurredAt', 'recorderId', 'recorderName', 'evidenceNote', 'note', 'monthKey', 'isDemo', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
+        && isStr(data.studentId, 1, 128)
+        && isStr(data.studentName, 1, 120)
+        && isStr(data.classId, 1, 128)
+        && isOptStr(data, 'className', 64)
+        && isStr(data.homeroomTeacherId, 1, 128)
+        && isStr(data.parentUserId, 1, 128)
+        && isStr(data.category, 2, 80)
+        && isStr(data.content, 2, 800)
+        && isStr(data.occurredAt, 4, 40)
+        && isStr(data.recorderId, 1, 128)
+        && isOptStr(data, 'recorderName', 120)
+        && isOptStr(data, 'evidenceNote', 400)
+        && isOptStr(data, 'note', 400)
+        && isStr(data.monthKey, 6, 10)
+        && isOptBool(data, 'isDemo')
+        && isStr(data.createdBy, 1, 128)
+        && isStr(data.updatedBy, 1, 128);
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['actorId', 'actorName', 'actorRole', 'action', 'objectType', 'objectId', 'createdAt', 'createdBy'])
+        && data.keys().hasOnly(['actorId', 'actorName', 'actorRole', 'action', 'objectType', 'objectId', 'objectLabel', 'beforeSummary', 'afterSummary', 'reason', 'isDemo', 'createdAt', 'createdBy'])
+        && isStr(data.actorId, 1, 128)
+        && isStr(data.actorName, 1, 120)
+        && isStr(data.actorRole, 1, 32)
+        && isStr(data.action, 2, 80)
+        && isStr(data.objectType, 2, 64)
+        && isStr(data.objectId, 1, 128)
+        && isOptStr(data, 'objectLabel', 200)
+        && isOptStr(data, 'beforeSummary', 500)
+        && isOptStr(data, 'afterSummary', 500)
+        && isOptStr(data, 'reason', 500)
+        && isOptBool(data, 'isDemo')
+        && isStr(data.createdBy, 1, 128);
+    }
+
+    function isValidSystemSetting(data) {
+      return data.keys().hasAll(['monthlyBaseScore', 'goodThreshold', 'adjustThreshold', 'warningThreshold', 'updatedAt', 'updatedBy'])
+        && data.keys().hasOnly(['monthlyBaseScore', 'goodThreshold', 'adjustThreshold', 'warningThreshold', 'repeatWindowDays', 'repeatThresholdCount', 'requireVerifyForSevereNotify', 'activeSchoolYearId', 'activeSemester', 'notificationTemplate', 'updatedAt', 'updatedBy'])
+        && data.monthlyBaseScore is number && data.monthlyBaseScore >= 50 && data.monthlyBaseScore <= 200
+        && data.goodThreshold is number && data.goodThreshold >= 50 && data.goodThreshold <= 100
+        && data.adjustThreshold is number && data.adjustThreshold >= 30 && data.adjustThreshold <= 95
+        && data.warningThreshold is number && data.warningThreshold >= 10 && data.warningThreshold <= 85
+        && isOptNum(data, 'repeatWindowDays', 1, 365)
+        && isOptNum(data, 'repeatThresholdCount', 1, 20)
+        && isOptBool(data, 'requireVerifyForSevereNotify')
+        && isOptStr(data, 'activeSchoolYearId', 128)
+        && isOptStr(data, 'activeSemester', 20)
+        && isOptStr(data, 'notificationTemplate', 800)
+        && isStr(data.updatedBy, 1, 128);
+    }
+
+    // =========================================================================
+    // COLLECTION RULES
+    // =========================================================================
+
+    // 1. Users (PII isolated: strictly owner or admin)
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isBootstrapAdmin();
+      allow create: if isVerified() && isValidId(userId) && isValidUser(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().createdBy == request.auth.uid
+        && incoming().updatedBy == request.auth.uid
+        && (
+          isAdmin() || (
+            isOwner(userId) && incoming().uid == request.auth.uid && incoming().role == 'PARENT' && incoming().status == 'ACTIVE'
+          )
+        );
+      allow update: if isVerified() && isValidId(userId) && isValidUser(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().createdBy == existing().createdBy
+        && incoming().updatedAt == request.time
+        && incoming().updatedBy == request.auth.uid
+        && (
+          isAdmin() || (
+            isOwner(userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt', 'updatedBy'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // 2. Trusted Admin Registry
+    match /admins/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isBootstrapAdmin();
+      allow create, update: if isBootstrapAdmin() && isValidId(userId) && isValidAdminRegistry(incoming())
+        && incoming().grantedAt == request.time
+        && incoming().grantedBy == request.auth.uid;
+      allow delete: if isBootstrapAdmin() && isValidId(userId);
+    }
+
+    // 3. School Years
+    match /schoolYears/{yearId} {
+      allow get: if isSignedIn() && isValidId(yearId);
+      allow list: if isSignedIn() && (isBootstrapAdmin() || resource.data.status in ['ACTIVE', 'ARCHIVED', 'UPCOMING']);
+      allow create: if isAdmin() && isValidId(yearId) && isValidSchoolYear(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().createdBy == request.auth.uid
+        && incoming().updatedBy == request.auth.uid;
+      allow update: if isAdmin() && isValidId(yearId) && isValidSchoolYear(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().createdBy == existing().createdBy
+        && incoming().updatedAt == request.time
+        && incoming().updatedBy == request.auth.uid;
+      allow delete: if isAdmin() && isValidId(yearId);
+    }
+
+    // 4. Classes
+    match /classes/{classId} {
+      allow get: if isSignedIn() && isValidId(classId) && (isStaff() || existing().homeroomTeacherId == request.auth.uid);
+      allow list: if isSignedIn() && (isBootstrapAdmin() || resource.data.homeroomTeacherId == request.auth.uid || resource.data.createdBy == request.auth.uid);
+      allow create: if isAdmin() && isValidId(classId) && isValidClassRoom(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().createdBy == request.auth.uid
+        && incoming().updatedBy == request.auth.uid;
+      allow update: if isAdmin() && isValidId(classId) && isValidClassRoom(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().createdBy == existing().createdBy
+        && incoming().updatedAt == request.time
+        && incoming().updatedBy == request.auth.uid;
+      allow delete: if isAdmin() && isValidId(classId);
+    }
+
+    // 5. Teachers (no personal PII)
+    match /teachers/{teacherId} {
+      allow get: if isSignedIn() && isValidId(teacherId) && (isStaff() || existing().userId == request.auth.uid);
+      allow list: if isSignedIn() && (isBootstrapAdmin() || resource.data.userId == request.auth.uid || resource.data.createdBy == request.auth.uid);
+      allow create: if isAdmin() && isValidId(teacherId) && isValidTeacher(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().createdBy == request.auth.uid
+        && incoming().updatedBy == request.auth.uid;
+      allow update: if isAdmin() && isValidId(teacherId) && isValidTeacher(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().createdBy == existing().createdBy
+        && incoming().updatedAt == request.time
+        && incoming().updatedBy == request.auth.uid;
+      allow delete: if isAdmin() && isValidId(teacherId);
+    }
+
+    // 6. Students & isolated private contact subcollection
+    match /students/{studentId} {
+      allow get: if isSignedIn() && isValidId(studentId) && (
+        isStaff() || existing().parentUserId == request.auth.uid
+      );
+      allow list: if isSignedIn() && (
+        isBootstrapAdmin()
+        || resource.data.homeroomTeacherId == request.auth.uid
+        || resource.data.parentUserId == request.auth.uid
+        || resource.data.createdBy == request.auth.uid
+      );
+      allow create: if isAdmin() && isValidId(studentId) && isValidStudent(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().createdBy == request.auth.uid
+        && incoming().updatedBy == request.auth.uid;
+      allow update: if isVerified() && isValidId(studentId) && isValidStudent(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().createdBy == existing().createdBy
+        && incoming().updatedAt == request.time
+        && incoming().updatedBy == request.auth.uid
+        && (
+          isAdmin() || (
+            existing().homeroomTeacherId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt', 'updatedBy'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(studentId);
+
+      // Pillar 1 & 6: Master Gate + PII Isolation
+      match /private/{docId} {
+        allow get: if isSignedIn() && isValidId(studentId) && isValidId(docId) && (
+          isAdmin()
+          || get(/databases/$(database)/documents/students/$(studentId)).data.homeroomTeacherId == request.auth.uid
+          || get(/databases/$(database)/documents/students/$(studentId)).data.parentUserId == request.auth.uid
+        );
+        allow list: if false;
+        allow create, update: if isAdmin() && isValidId(studentId) && isValidId(docId) && isValidStudentContact(incoming())
+          && exists(/databases/$(database)/documents/students/$(studentId))
+          && incoming().updatedAt == request.time
+          && incoming().updatedBy == request.auth.uid;
+        allow delete: if isAdmin() && isValidId(studentId) && isValidId(docId);
+      }
+    }
+
+    // 7. Violation Codes
+    match /violationCodes/{codeId} {
+      allow get: if isSignedIn() && isValidId(codeId);
+      allow list: if isSignedIn() && (isBootstrapAdmin() || resource.data.status in ['ACTIVE', 'DISABLED']);
+      allow create: if isAdmin() && isValidId(codeId) && isValidViolationCode(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().createdBy == request.auth.uid
+        && incoming().updatedBy == request.auth.uid;
+      allow update: if isAdmin() && isValidId(codeId) && isValidViolationCode(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().createdBy == existing().createdBy
+        && incoming().updatedAt == request.time
+        && incoming().updatedBy == request.auth.uid;
+      allow delete: if isAdmin() && isValidId(codeId);
+    }
+
+    // 8. Violation Records
+    match /violationRecords/{recordId} {
+      allow get: if isSignedIn() && isValidId(recordId) && (
+        isAdmin()
+        || existing().homeroomTeacherId == request.auth.uid
+        || existing().reporterId == request.auth.uid
+        || existing().parentUserId == request.auth.uid
+      );
+      allow list: if isSignedIn() && (
+        isBootstrapAdmin()
+        || resource.data.homeroomTeacherId == request.auth.uid
+        || resource.data.reporterId == request.auth.uid
+        || resource.data.parentUserId == request.auth.uid
+        || resource.data.createdBy == request.auth.uid
+      );
+      allow create: if isVerified() && isValidId(recordId) && isValidViolationRecord(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().createdBy == request.auth.uid
+        && incoming().updatedBy == request.auth.uid
+        && isStaff()
+        && exists(/databases/$(database)/documents/students/$(incoming().studentId));
+      allow update: if isVerified() && isValidId(recordId) && isValidViolationRecord(incoming())
+        && incoming().studentId == existing().studentId
+        && incoming().createdAt == existing().createdAt
+        && incoming().createdBy == existing().createdBy
+        && incoming().updatedAt == request.time
+        && incoming().updatedBy == request.auth.uid
+        && (
+          isAdmin() || (
+            // Terminal state lock for non-admins
+            existing().status != 'CANCELLED' && (
+              // GVCN verify / adjust / request explanation / cancel
+              (existing().homeroomTeacherId == request.auth.uid
+                && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'verifiedBy', 'adjustReason', 'pointsDeducted', 'note', 'updatedAt', 'updatedBy']))
+              ||
+              // Reporter edit note/description while pending
+              (existing().reporterId == request.auth.uid
+                && existing().status == 'PENDING_VERIFICATION'
+                && incoming().diff(existing()).affectedKeys().hasOnly(['description', 'evidenceNote', 'note', 'location', 'updatedAt', 'updatedBy']))
+              ||
+              // Parent feedback / student explanation
+              (existing().parentUserId == request.auth.uid
+                && incoming().diff(existing()).affectedKeys().hasOnly(['parentFeedback', 'studentExplanation', 'updatedAt', 'updatedBy']))
+            )
+          )
+        );
+      allow delete: if isAdmin() && isValidId(recordId);
+    }
+
+    // 9. Score Adjustments
+    match /scoreAdjustments/{adjId} {
+      allow get: if isSignedIn() && isValidId(adjId) && (
+        isAdmin() || existing().homeroomTeacherId == request.auth.uid || existing().parentUserId == request.auth.uid
+      );
+      allow list: if isSignedIn() && (
+        isBootstrapAdmin()
+        || resource.data.homeroomTeacherId == request.auth.uid
+        || resource.data.parentUserId == request.auth.uid
+        || resource.data.createdBy == request.auth.uid
+      );
+      allow create: if isVerified() && isValidId(adjId) && isValidScoreAdjustment(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().createdBy == request.auth.uid
+        && incoming().updatedBy == request.auth.uid
+        && isAdmin()
+        && exists(/databases/$(database)/documents/students/$(incoming().studentId));
+      allow update: if isAdmin() && isValidId(adjId) && isValidScoreAdjustment(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().createdBy == existing().createdBy
+        && incoming().updatedAt == request.time
+        && incoming().updatedBy == request.auth.uid;
+      allow delete: if isAdmin() && isValidId(adjId);
+    }
+
+    // 10. Alerts
+    match /alerts/{alertId} {
+      allow get: if isSignedIn() && isValidId(alertId) && (
+        isAdmin() || existing().homeroomTeacherId == request.auth.uid || existing().parentUserId == request.auth.uid
+      );
+      allow list: if isSignedIn() && (
+        isBootstrapAdmin()
+        || resource.data.homeroomTeacherId == request.auth.uid
+        || resource.data.parentUserId == request.auth.uid
+        || resource.data.createdBy == request.auth.uid
+      );
+      allow create: if isVerified() && isValidId(alertId) && isValidAlert(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().createdBy == request.auth.uid
+        && incoming().updatedBy == request.auth.uid
+        && isStaff();
+      allow update: if isVerified() && isValidId(alertId) && isValidAlert(incoming())
+        && incoming().studentId == existing().studentId
+        && incoming().createdAt == existing().createdAt
+        && incoming().createdBy == existing().createdBy
+        && incoming().updatedAt == request.time
+        && incoming().updatedBy == request.auth.uid
+        && (
+          isAdmin() || (
+            existing().status != 'RESOLVED'
+            && existing().homeroomTeacherId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'assigneeName', 'suggestedAction', 'updatedAt', 'updatedBy'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(alertId);
+    }
+
+    // 11. Notifications
+    match /notifications/{notifId} {
+      allow get: if isSignedIn() && isValidId(notifId) && (
+        isAdmin() || existing().recipientId == request.auth.uid || existing().createdBy == request.auth.uid
+      );
+      allow list: if isSignedIn() && (
+        isBootstrapAdmin()
+        || resource.data.recipientId == request.auth.uid
+        || resource.data.createdBy == request.auth.uid
+      );
+      allow create: if isVerified() && isValidId(notifId) && isValidNotification(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().createdBy == request.auth.uid
+        && incoming().updatedBy == request.auth.uid
+        && isStaff();
+      allow update: if isVerified() && isValidId(notifId) && isValidNotification(incoming())
+        && incoming().recipientId == existing().recipientId
+        && incoming().createdAt == existing().createdAt
+        && incoming().createdBy == existing().createdBy
+        && incoming().updatedAt == request.time
+        && incoming().updatedBy == request.auth.uid
+        && (
+          isAdmin() || (
+            existing().recipientId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'parentAcknowledged', 'parentReply', 'updatedAt', 'updatedBy'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(notifId);
+    }
+
+    // 12. Interventions
+    match /interventions/{itemId} {
+      allow get: if isSignedIn() && isValidId(itemId) && (
+        isAdmin() || existing().homeroomTeacherId == request.auth.uid || existing().parentUserId == request.auth.uid
+      );
+      allow list: if isSignedIn() && (
+        isBootstrapAdmin()
+        || resource.data.homeroomTeacherId == request.auth.uid
+        || resource.data.parentUserId == request.auth.uid
+        || resource.data.createdBy == request.auth.uid
+      );
+      allow create: if isVerified() && isValidId(itemId) && isValidIntervention(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().createdBy == request.auth.uid
+        && incoming().updatedBy == request.auth.uid
+        && isStaff();
+      allow update: if isVerified() && isValidId(itemId) && isValidIntervention(incoming())
+        && incoming().studentId == existing().studentId
+        && incoming().createdAt == existing().createdAt
+        && incoming().createdBy == existing().createdBy
+        && incoming().updatedAt == request.time
+        && incoming().updatedBy == request.auth.uid
+        && (
+          isAdmin() || (
+            existing().status != 'COMPLETED' && (
+              (existing().homeroomTeacherId == request.auth.uid
+                && incoming().diff(existing()).affectedKeys().hasOnly(['progress', 'status', 'outcome', 'actions', 'parentOpinion', 'dueDate', 'updatedAt', 'updatedBy']))
+              ||
+              (existing().parentUserId == request.auth.uid
+                && incoming().diff(existing()).affectedKeys().hasOnly(['parentOpinion', 'updatedAt', 'updatedBy']))
+            )
+          )
+        );
+      allow delete: if isAdmin() && isValidId(itemId);
+    }
+
+    // 13. Commitments
+    match /commitments/{commitId} {
+      allow get: if isSignedIn() && isValidId(commitId) && (
+        isAdmin() || existing().homeroomTeacherId == request.auth.uid || existing().parentUserId == request.auth.uid
+      );
+      allow list: if isSignedIn() && (
+        isBootstrapAdmin()
+        || resource.data.homeroomTeacherId == request.auth.uid
+        || resource.data.parentUserId == request.auth.uid
+        || resource.data.createdBy == request.auth.uid
+      );
+      allow create: if isVerified() && isValidId(commitId) && isValidCommitment(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().createdBy == request.auth.uid
+        && incoming().updatedBy == request.auth.uid
+        && isStaff();
+      allow update: if isVerified() && isValidId(commitId) && isValidCommitment(incoming())
+        && incoming().studentId == existing().studentId
+        && incoming().createdAt == existing().createdAt
+        && incoming().createdBy == existing().createdBy
+        && incoming().updatedAt == request.time
+        && incoming().updatedBy == request.auth.uid
+        && (
+          isAdmin() || (
+            existing().status != 'COMPLETED' && (
+              (existing().homeroomTeacherId == request.auth.uid
+                && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'result', 'dueDate', 'content', 'updatedAt', 'updatedBy']))
+              ||
+              (existing().parentUserId == request.auth.uid
+                && incoming().diff(existing()).affectedKeys().hasOnly(['parentConfirmed', 'parentComment', 'updatedAt', 'updatedBy']))
+            )
+          )
+        );
+      allow delete: if isAdmin() && isValidId(commitId);
+    }
+
+    // 14. Positive Behavior Records
+    match /positiveRecords/{posId} {
+      allow get: if isSignedIn() && isValidId(posId) && (
+        isAdmin() || existing().homeroomTeacherId == request.auth.uid || existing().recorderId == request.auth.uid || existing().parentUserId == request.auth.uid
+      );
+      allow list: if isSignedIn() && (
+        isBootstrapAdmin()
+        || resource.data.homeroomTeacherId == request.auth.uid
+        || resource.data.recorderId == request.auth.uid
+        || resource.data.parentUserId == request.auth.uid
+        || resource.data.createdBy == request.auth.uid
+      );
+      allow create: if isVerified() && isValidId(posId) && isValidPositiveRecord(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().createdBy == request.auth.uid
+        && incoming().updatedBy == request.auth.uid
+        && isStaff();
+      allow update: if isVerified() && isValidId(posId) && isValidPositiveRecord(incoming())
+        && incoming().studentId == existing().studentId
+        && incoming().createdAt == existing().createdAt
+        && incoming().createdBy == existing().createdBy
+        && incoming().updatedAt == request.time
+        && incoming().updatedBy == request.auth.uid
+        && (
+          isAdmin() || (
+            existing().recorderId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['content', 'evidenceNote', 'note', 'updatedAt', 'updatedBy'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(posId);
+    }
+
+    // 15. Immutable Audit Logs
+    match /auditLogs/{logId} {
+      allow get: if isAdmin() && isValidId(logId);
+      allow list: if isBootstrapAdmin();
+      allow create: if isVerified() && isValidId(logId) && isValidAuditLog(incoming())
+        && incoming().createdAt == request.time
+        && incoming().createdBy == request.auth.uid
+        && incoming().actorId == request.auth.uid;
+      allow update, delete: if false;
+    }
+
+    // 16. System Settings
+    match /systemSettings/{settingId} {
+      allow get: if isSignedIn() && isValidId(settingId);
+      allow list: if isSignedIn() && (isBootstrapAdmin() || resource.data.monthlyBaseScore >= 50);
+      allow create, update: if isAdmin() && isValidId(settingId) && isValidSystemSetting(incoming())
+        && incoming().updatedAt == request.time
+        && incoming().updatedBy == request.auth.uid;
+      allow delete: if false;
+    }
+  }
+}
