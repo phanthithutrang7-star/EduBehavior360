@@ -1,7 +1,16 @@
 import React, { useMemo, useState } from 'react';
-import { Download, Plus, Search, Upload } from 'lucide-react';
+import { AlertTriangle, Download, Info, Plus, Search, ShieldAlert, Upload } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { LEVEL_DEDUCTION_POINTS, ViolationCode, ViolationLevel } from '../types';
+import {
+  LEVEL_DEDUCTION_POINTS,
+  LEVEL_RANGE_LABELS,
+  MONTHLY_RANK_TIERS,
+  STUDENT_QUALITIES,
+  StudentQuality,
+  ViolationCode,
+  ViolationLevel,
+  calculateRepeatDeduction,
+} from '../types';
 import {
   Button,
   Card,
@@ -14,13 +23,16 @@ import {
 } from '../components/ui/Primitives';
 import { exportToExcel, parseExcelFile } from '../utils/excel';
 
+const QUALITY_LABEL_MAP = new Map(STUDENT_QUALITIES.map((q) => [q.key, q.label]));
+
 export const ViolationCodesPage: React.FC = () => {
   const { violationCodes, activeUser, saveViolationCode, bulkImportViolationCodes } = useApp();
 
   const [search, setSearch] = useState('');
   const [levelFilter, setLevelFilter] = useState('ALL');
   const [groupFilter, setGroupFilter] = useState('ALL');
-  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [qualityFilter, setQualityFilter] = useState<'ALL' | StudentQuality>('ALL');
+  const [officialOnly, setOfficialOnly] = useState(false);
 
   const [selectedCode, setSelectedCode] = useState<ViolationCode | null>(null);
   const [editOpen, setEditOpen] = useState(false);
@@ -36,7 +48,8 @@ export const ViolationCodesPage: React.FC = () => {
     return violationCodes
       .filter((c) => levelFilter === 'ALL' || String(c.level) === levelFilter)
       .filter((c) => groupFilter === 'ALL' || c.groupName === groupFilter)
-      .filter((c) => statusFilter === 'ALL' || c.status === statusFilter)
+      .filter((c) => qualityFilter === 'ALL' || (c.qualities ?? []).includes(qualityFilter))
+      .filter((c) => !officialOnly || Boolean(c.requiresOfficialHandling))
       .filter(
         (c) =>
           !q ||
@@ -45,19 +58,21 @@ export const ViolationCodesPage: React.FC = () => {
           c.nameEn.toLowerCase().includes(q) ||
           c.groupName.toLowerCase().includes(q),
       );
-  }, [violationCodes, search, levelFilter, groupFilter, statusFilter]);
+  }, [violationCodes, search, levelFilter, groupFilter, qualityFilter, officialOnly]);
 
   const openCreate = () => {
     setForm({
       code: '',
       level: 1,
-      groupCode: 'N1',
-      groupName: groups[0] || 'Nề nếp & Tác phong',
+      groupCode: 'M1',
+      groupName: groups[0] || 'Mức độ 1 – Vi phạm nhẹ',
       nameVi: '',
       nameEn: '',
       description: '',
       example: '',
       points: LEVEL_DEDUCTION_POINTS[1],
+      requiresOfficialHandling: false,
+      qualities: ['TRACH_NHIEM'],
       guidance: '',
       notifyParent: true,
       repeatThreshold: 2,
@@ -69,8 +84,16 @@ export const ViolationCodesPage: React.FC = () => {
   };
 
   const openEdit = (vc: ViolationCode) => {
-    setForm({ ...vc });
+    setForm({ ...vc, qualities: vc.qualities ? [...vc.qualities] : [] });
     setEditOpen(true);
+  };
+
+  const toggleFormQuality = (q: StudentQuality) => {
+    setForm((prev) => {
+      const current = prev.qualities ?? [];
+      const next = current.includes(q) ? current.filter((x) => x !== q) : [...current, q];
+      return { ...prev, qualities: next };
+    });
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -81,8 +104,8 @@ export const ViolationCodesPage: React.FC = () => {
       id: form.id,
       code: form.code.trim(),
       level: lvl,
-      groupCode: form.groupCode || `L${lvl}`,
-      groupName: form.groupName || 'Nề nếp & Tác phong',
+      groupCode: form.groupCode || `M${lvl}`,
+      groupName: form.groupName || `Mức độ ${lvl}`,
       nameVi: form.nameVi.trim(),
       nameEn: form.nameEn?.trim() || '',
       description: form.description?.trim() || '',
@@ -91,6 +114,8 @@ export const ViolationCodesPage: React.FC = () => {
         form.points === undefined || Number.isNaN(Number(form.points)) || Number(form.points) < 0
           ? LEVEL_DEDUCTION_POINTS[lvl]
           : Number(form.points),
+      requiresOfficialHandling: Boolean(form.requiresOfficialHandling),
+      qualities: form.qualities && form.qualities.length > 0 ? form.qualities : ['TRACH_NHIEM'],
       guidance: form.guidance?.trim() || '',
       notifyParent: Boolean(form.notifyParent),
       repeatThreshold: Number(form.repeatThreshold) || 2,
@@ -104,20 +129,24 @@ export const ViolationCodesPage: React.FC = () => {
 
   const handleExport = () => {
     exportToExcel(
-      filtered.map((c) => ({
-        'Mã': c.code,
-        'Cấp độ': c.level,
-        'Nhóm hành vi': c.groupName,
-        'Tên tiếng Việt': c.nameVi,
-        'Tên tiếng Anh': c.nameEn,
-        'Điểm trừ': c.points >= 0 ? c.points : LEVEL_DEDUCTION_POINTS[c.level],
-        'Thông báo phụ huynh': c.notifyParent ? 'Có' : 'Không',
-        'Ngưỡng tái phạm': `${c.repeatThreshold} lần / ${c.repeatWindowDays} ngày`,
-        'Hướng xử lý': c.guidance,
-        'Trạng thái': c.status,
-      })),
-      'ngan-hang-ma-loi-edubehavior360.xlsx',
-      'MaLoi',
+      filtered.map((c) => {
+        const base = c.points >= 0 ? c.points : LEVEL_DEDUCTION_POINTS[c.level];
+        return {
+          'Mã lỗi': c.code,
+          'Mức độ': `Mức ${c.level}`,
+          'Nhóm hành vi': c.groupName,
+          'Hành vi vi phạm (QĐ 67)': c.nameVi,
+          'Điểm trừ lần 1 (1×)': -base,
+          'Điểm trừ lần 2 (1,5×)': -calculateRepeatDeduction(base, 2).points,
+          'Điểm trừ lần 3+ (2×)': -calculateRepeatDeduction(base, 3).points,
+          'Xử lý chính thức QĐ 67 (*)': c.requiresOfficialHandling ? 'Có (*)' : 'Không',
+          'Phẩm chất GDPT 2018': (c.qualities ?? []).map((q) => QUALITY_LABEL_MAP.get(q) || q).join(', '),
+          'Hướng xử lý': c.guidance,
+          'Trạng thái': c.status,
+        };
+      }),
+      'danh-muc-34-ma-loi-QD67.xlsx',
+      'MaLoiQD67',
     );
   };
 
@@ -127,26 +156,29 @@ export const ViolationCodesPage: React.FC = () => {
     const raw = await parseExcelFile(file);
     const mapped: Omit<ViolationCode, 'id'>[] = raw
       .map((r) => {
-        const code = String(r['Mã'] || r['Code'] || r['code'] || '').trim();
-        const levelNum = Math.min(4, Math.max(1, Number(r['Cấp độ'] || r['Level'] || r['level'] || 1))) as ViolationLevel;
-        const nameVi = String(r['Tên tiếng Việt'] || r['Nội dung'] || r['nameVi'] || '').trim();
+        const code = String(r['Mã'] || r['Mã lỗi'] || r['Code'] || r['code'] || '').trim();
+        const levelNum = Math.min(4, Math.max(1, Number(r['Cấp độ'] || r['Mức độ'] || r['Level'] || r['level'] || 1))) as ViolationLevel;
+        const nameVi = String(r['Tên tiếng Việt'] || r['Hành vi vi phạm (QĐ 67)'] || r['Nội dung'] || r['nameVi'] || '').trim();
         const nameEn = String(r['Tên tiếng Anh'] || r['English'] || r['nameEn'] || '').trim();
-        const groupName = String(r['Nhóm hành vi'] || r['Nhóm'] || r['groupName'] || 'Danh mục chuẩn').trim();
-        const rawPoints = r['Điểm trừ'] ?? r['Points'] ?? r['points'];
+        const groupName = String(r['Nhóm hành vi'] || r['Nhóm'] || r['groupName'] || `Mức độ ${levelNum}`).trim();
+        const rawPoints = r['Điểm trừ'] ?? r['Điểm trừ lần 1 (1×)'] ?? r['Points'] ?? r['points'];
         const parsedPoints =
           rawPoints !== '' && rawPoints !== undefined && rawPoints !== null && !Number.isNaN(Number(rawPoints))
             ? Math.abs(Number(rawPoints))
             : LEVEL_DEDUCTION_POINTS[levelNum];
+        const officialRaw = String(r['Xử lý chính thức QĐ 67 (*)'] || '').toLowerCase();
         return {
           code,
           level: levelNum,
-          groupCode: `L${levelNum}`,
+          groupCode: `M${levelNum}`,
           groupName,
           nameVi,
           nameEn,
           description: String(r['Mô tả'] || r['description'] || '').trim(),
           example: String(r['Ví dụ'] || r['example'] || '').trim(),
           points: parsedPoints,
+          requiresOfficialHandling: officialRaw.includes('có') || officialRaw.includes('*') || levelNum === 4,
+          qualities: ['TRACH_NHIEM'] as StudentQuality[],
           guidance: String(r['Hướng xử lý'] || r['guidance'] || 'Trao đổi nhắc nhở học sinh và phối hợp phụ huynh.').trim(),
           notifyParent: true,
           repeatThreshold: 2,
@@ -163,9 +195,11 @@ export const ViolationCodesPage: React.FC = () => {
     <div className="space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-extrabold text-[#172B4D] tracking-tight">Danh mục mã lỗi vi phạm</h1>
+          <h1 className="text-2xl font-extrabold text-[#172B4D] tracking-tight">
+            Danh mục 34 mã lỗi vi phạm (Quyết định 67/QĐ-PTFPT)
+          </h1>
           <p className="text-sm text-slate-500 mt-0.5">
-            Quy định trừ điểm văn minh cố định theo 4 cấp độ: Cấp 1 (-2đ), Cấp 2 (-5đ), Cấp 3 (-7đ), Cấp 4 (-10đ).
+            Chuẩn hóa từ L01 đến L34 theo 4 mức độ ({LEVEL_RANGE_LABELS[1]}, {LEVEL_RANGE_LABELS[2]}, {LEVEL_RANGE_LABELS[3]}, {LEVEL_RANGE_LABELS[4]}) · Gắn 5 phẩm chất GDPT 2018 & Thông tư 22.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -177,121 +211,213 @@ export const ViolationCodesPage: React.FC = () => {
             <>
               <Button variant="secondary" onClick={() => setImportOpen(true)}>
                 <Upload className="w-4 h-4" />
-                Nhập từ Excel gốc
+                Nhập Excel
               </Button>
               <Button onClick={openCreate}>
                 <Plus className="w-4 h-4" />
-                Thêm mã hành vi
+                Thêm mã lỗi
               </Button>
             </>
           )}
         </div>
       </div>
 
+      {/* Regulation Summary Strip: Mục V Repeat Rules + Mục II 6-Tier Scale */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+        <Card padding="sm" className="xl:col-span-5 bg-[#F8FBFF] border-blue-100">
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle className="w-4 h-4 text-[#2563EB] shrink-0 mt-0.5" />
+            <div className="space-y-1.5 text-xs">
+              <p className="font-bold text-[#172B4D]">Quy tắc nhân điểm tái phạm trong tháng (Mục V)</p>
+              <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-slate-600">
+                <span>• <strong>Lần 1:</strong> 1× điểm trừ cơ bản</span>
+                <span>• <strong>Lần 2 cùng lỗi:</strong> 1,5× (làm tròn lên)</span>
+                <span>• <strong>Lần 3 cùng lỗi:</strong> 2× điểm trừ cơ bản</span>
+                <span>• <strong>Từ lần 4+:</strong> 2× + PHHS & xử lý QĐ 67</span>
+              </div>
+              <p className="text-[11px] text-amber-800 font-medium pt-0.5">
+                (*) Hành vi có dấu sao: điểm trừ chỉ để ghi nhận nội bộ, không thay thế biện pháp xử lý chính thức theo QĐ 67.
+              </p>
+            </div>
+          </div>
+        </Card>
+
+        <Card padding="sm" className="xl:col-span-7">
+          <div className="flex items-center gap-2 mb-2">
+            <Info className="w-4 h-4 text-[#2563EB]" />
+            <p className="text-xs font-bold text-[#172B4D]">
+              Thang xếp loại hàng tháng 6 mức (Mục II) & Giới hạn Mục VII
+            </p>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+            {MONTHLY_RANK_TIERS.map((tier) => (
+              <div
+                key={tier.key}
+                className="rounded-lg border border-slate-100 bg-slate-50/70 px-2.5 py-1.5 text-center"
+              >
+                <div
+                  className={`text-[11px] font-extrabold ${
+                    tier.tone === 'success'
+                      ? 'text-[#16A34A]'
+                      : tier.tone === 'info'
+                        ? 'text-[#2563EB]'
+                        : tier.tone === 'warning'
+                          ? 'text-amber-700'
+                          : 'text-[#EF4444]'
+                  }`}
+                >
+                  {tier.label}
+                </div>
+                <div className="text-[11px] font-bold text-[#172B4D] tabular-nums mt-0.5">
+                  {tier.rangeLabel}đ
+                </div>
+              </div>
+            ))}
+          </div>
+          <p className="text-[11px] text-slate-500 mt-2">
+            Mục VII: Có vi phạm Mức độ 3–4 trong tháng <strong>không xếp loại Xuất sắc</strong>; tái phạm nhiều lần hoặc hành vi (*) xem xét giới hạn xếp loại dù tổng điểm cao.
+          </p>
+        </Card>
+      </div>
+
       {/* Filters */}
       <Card padding="sm">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-center">
           <div className="relative lg:col-span-2">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
             <input
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Tìm mã lỗi, tên tiếng Việt, tiếng Anh hoặc từ khóa..."
+              placeholder="Tìm mã L01–L34 hoặc nội dung hành vi..."
               className={`${inputCls} pl-9`}
             />
           </div>
           <select value={levelFilter} onChange={(e) => setLevelFilter(e.target.value)} className={inputCls}>
-            <option value="ALL">Tất cả 4 cấp độ</option>
-            <option value="1">Cấp độ 1 · Nhẹ</option>
-            <option value="2">Cấp độ 2 · Trung bình</option>
-            <option value="3">Cấp độ 3 · Nặng</option>
-            <option value="4">Cấp độ 4 · Nghiêm trọng</option>
+            <option value="ALL">Tất cả 4 mức độ</option>
+            <option value="1">Mức 1 · Nhẹ ({LEVEL_RANGE_LABELS[1]})</option>
+            <option value="2">Mức 2 · Trung bình ({LEVEL_RANGE_LABELS[2]})</option>
+            <option value="3">Mức 3 · Nặng ({LEVEL_RANGE_LABELS[3]})</option>
+            <option value="4">Mức 4 · Rất nghiêm trọng ({LEVEL_RANGE_LABELS[4]})</option>
+          </select>
+          <select
+            value={qualityFilter}
+            onChange={(e) => setQualityFilter(e.target.value as 'ALL' | StudentQuality)}
+            className={inputCls}
+          >
+            <option value="ALL">Tất cả 5 phẩm chất GDPT 2018</option>
+            {STUDENT_QUALITIES.map((q) => (
+              <option key={q.key} value={q.key}>
+                Phẩm chất: {q.label}
+              </option>
+            ))}
           </select>
           <select value={groupFilter} onChange={(e) => setGroupFilter(e.target.value)} className={inputCls}>
-            <option value="ALL">Tất cả nhóm hành vi</option>
+            <option value="ALL">Tất cả nhóm mức</option>
             {groups.map((g) => (
               <option key={g} value={g}>
                 {g}
               </option>
             ))}
           </select>
-          <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className={inputCls}>
-            <option value="ALL">Mọi trạng thái</option>
-            <option value="ACTIVE">Đang áp dụng</option>
-            <option value="DISABLED">Tạm ngưng</option>
-          </select>
+          <label className="flex items-center gap-2 text-xs font-bold text-[#172B4D] px-2 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={officialOnly}
+              onChange={(e) => setOfficialOnly(e.target.checked)}
+            />
+            Chỉ lỗi (*) QĐ 67
+          </label>
         </div>
       </Card>
 
       {/* Catalog Table */}
       <Card padding="none" className="overflow-hidden">
         {filtered.length === 0 ? (
-          <EmptyState title="Không tìm thấy mã hành vi" description="Thử thay đổi từ khóa hoặc bộ lọc cấp độ." />
+          <EmptyState title="Không tìm thấy mã lỗi phù hợp" description="Thử thay đổi từ khóa hoặc bộ lọc mức độ / phẩm chất." />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-slate-100 text-[11px] font-semibold text-slate-500 bg-slate-50/70">
                   <th className="py-3 px-4">Mã</th>
-                  <th className="py-3 px-4">Cấp độ & Nhóm</th>
-                  <th className="py-3 px-4">Tên hành vi (Việt / Anh)</th>
-                  <th className="py-3 px-4 text-right">Điểm trừ</th>
-                  <th className="py-3 px-4">TB Phụ huynh</th>
-                  <th className="py-3 px-4">Tái phạm</th>
+                  <th className="py-3 px-4">Mức độ</th>
+                  <th className="py-3 px-4">Hành vi vi phạm (QĐ 67) & Phẩm chất</th>
+                  <th className="py-3 px-4 text-right">Điểm trừ (L1 / L2 / L3+)</th>
+                  <th className="py-3 px-4">Xử lý QĐ 67</th>
                   <th className="py-3 px-4 text-right">Thao tác</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-sm">
-                {filtered.map((vc) => (
-                  <tr key={vc.id} className="hover:bg-slate-50/70 transition-colors">
-                    <td className="py-3 px-4 font-mono text-xs font-bold text-[#172B4D] whitespace-nowrap">
-                      {vc.code}
-                      <div className="text-[10px] font-normal text-slate-400">v{vc.version}</div>
-                    </td>
-                    <td className="py-3 px-4 whitespace-nowrap">
-                      <LevelLabel level={vc.level} />
-                      <div className="text-xs text-slate-500 mt-1">{vc.groupName}</div>
-                    </td>
-                    <td className="py-3 px-4 max-w-md">
-                      <div className="font-semibold text-[#172B4D]">{vc.nameVi}</div>
-                      <div className="text-xs text-slate-500 mt-0.5">{vc.nameEn || '—'}</div>
-                    </td>
-                    <td className="py-3 px-4 text-right whitespace-nowrap tabular-nums">
-                      {vc.points >= 0 ? (
-                        <span className="font-bold text-[#172B4D]">-{vc.points} đ</span>
-                      ) : (
-                        <span className="text-xs font-semibold text-amber-700">Chưa cấu hình</span>
-                      )}
-                    </td>
-                    <td className="py-3 px-4 text-xs whitespace-nowrap">
-                      <span className={vc.notifyParent ? 'font-semibold text-[#3B82F6]' : 'text-slate-400'}>
-                        {vc.notifyParent ? 'Có thông báo' : 'Nội bộ'}
-                      </span>
-                    </td>
-                    <td className="py-3 px-4 text-xs text-slate-600 whitespace-nowrap tabular-nums">
-                      ≥{vc.repeatThreshold} lần / {vc.repeatWindowDays} ngày
-                    </td>
-                    <td className="py-3 px-4 text-right whitespace-nowrap space-x-2.5 text-xs">
-                      <button
-                        type="button"
-                        onClick={() => setSelectedCode(vc)}
-                        className="font-semibold text-[#3B82F6] hover:underline cursor-pointer"
-                      >
-                        Chi tiết
-                      </button>
-                      {isAdmin && (
+                {filtered.map((vc) => {
+                  const basePts = vc.points >= 0 ? vc.points : LEVEL_DEDUCTION_POINTS[vc.level];
+                  const l2Pts = calculateRepeatDeduction(basePts, 2).points;
+                  const l3Pts = calculateRepeatDeduction(basePts, 3).points;
+                  return (
+                    <tr key={vc.id} className="hover:bg-slate-50/70 transition-colors">
+                      <td className="py-3 px-4 font-mono text-xs font-extrabold text-[#172B4D] whitespace-nowrap">
+                        {vc.code}
+                        {vc.requiresOfficialHandling && (
+                          <span className="ml-1 text-[#EF4444]" title="Cần xử lý chính thức theo QĐ 67">
+                            *
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        <LevelLabel level={vc.level} />
+                      </td>
+                      <td className="py-3 px-4 max-w-lg">
+                        <div className="font-semibold text-[#172B4D] leading-snug">{vc.nameVi}</div>
+                        <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                          {(vc.qualities ?? []).map((q) => (
+                            <span
+                              key={q}
+                              className="inline-flex px-2 py-0.5 rounded bg-[#EAF2FF] text-[#1D4ED8] text-[10.5px] font-semibold"
+                            >
+                              {QUALITY_LABEL_MAP.get(q) || q}
+                            </span>
+                          ))}
+                        </div>
+                      </td>
+                      <td className="py-3 px-4 text-right whitespace-nowrap tabular-nums">
+                        <div className="font-extrabold text-[#EF4444]">
+                          -{basePts}đ{vc.requiresOfficialHandling ? '*' : ''}
+                        </div>
+                        <div className="text-[11px] text-slate-500 mt-0.5">
+                          L2: -{l2Pts}đ · L3+: -{l3Pts}đ
+                        </div>
+                      </td>
+                      <td className="py-3 px-4 text-xs whitespace-nowrap">
+                        {vc.requiresOfficialHandling ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-red-50 text-[#EF4444] font-bold">
+                            <ShieldAlert className="w-3 h-3" />
+                            Xử lý chính thức (*)
+                          </span>
+                        ) : (
+                          <span className="text-slate-500 font-medium">Ghi nhận & nhắc nhở</span>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 text-right whitespace-nowrap space-x-2.5 text-xs">
                         <button
                           type="button"
-                          onClick={() => openEdit(vc)}
-                          className="font-semibold text-slate-600 hover:text-[#172B4D] cursor-pointer"
+                          onClick={() => setSelectedCode(vc)}
+                          className="font-semibold text-[#3B82F6] hover:underline cursor-pointer"
                         >
-                          Cấu hình
+                          Chi tiết
                         </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => openEdit(vc)}
+                            className="font-semibold text-slate-600 hover:text-[#172B4D] cursor-pointer"
+                          >
+                            Cấu hình
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -302,65 +428,96 @@ export const ViolationCodesPage: React.FC = () => {
       <Drawer
         open={Boolean(selectedCode)}
         onClose={() => setSelectedCode(null)}
-        title={selectedCode ? `Chi tiết mã ${selectedCode.code}` : ''}
+        title={selectedCode ? `Chi tiết mã ${selectedCode.code}${selectedCode.requiresOfficialHandling ? ' (*)' : ''}` : ''}
         subtitle={selectedCode ? `${selectedCode.groupName} · Phiên bản v${selectedCode.version}` : ''}
       >
-        {selectedCode && (
-          <div className="space-y-4 text-sm">
-            <div className="flex items-center justify-between">
-              <LevelLabel level={selectedCode.level} />
-              <span className="font-bold tabular-nums text-[#172B4D]">
-                {selectedCode.points >= 0 ? `Điểm trừ: -${selectedCode.points}` : 'Chưa cấu hình điểm trừ'}
-              </span>
-            </div>
-            <div>
-              <p className="text-xs text-slate-500">Tên tiếng Việt</p>
-              <p className="font-bold text-[#172B4D] mt-0.5">{selectedCode.nameVi}</p>
-            </div>
-            <div>
-              <p className="text-xs text-slate-500">Tên tiếng Anh</p>
-              <p className="text-slate-700 mt-0.5">{selectedCode.nameEn || '—'}</p>
-            </div>
-            <div>
-              <p className="text-xs text-slate-500">Mô tả chi tiết</p>
-              <p className="text-slate-700 mt-0.5 leading-relaxed">{selectedCode.description || '—'}</p>
-            </div>
-            <div>
-              <p className="text-xs text-slate-500">Ví dụ minh họa</p>
-              <p className="text-slate-700 mt-0.5">{selectedCode.example || '—'}</p>
-            </div>
-            <div className="p-3.5 rounded-xl bg-[#EAF2FF]/60 border border-blue-100">
-              <p className="text-xs font-semibold text-[#172B4D]">Hướng xử lý giáo dục</p>
-              <p className="text-xs text-slate-700 mt-1 leading-relaxed">{selectedCode.guidance}</p>
-            </div>
-            <div className="grid grid-cols-2 gap-3 text-xs pt-2 border-t border-slate-100">
+        {selectedCode && (() => {
+          const base = selectedCode.points >= 0 ? selectedCode.points : LEVEL_DEDUCTION_POINTS[selectedCode.level];
+          const l2 = calculateRepeatDeduction(base, 2);
+          const l3 = calculateRepeatDeduction(base, 3);
+          return (
+            <div className="space-y-4 text-sm">
+              <div className="flex items-center justify-between">
+                <LevelLabel level={selectedCode.level} />
+                <span className="font-extrabold tabular-nums text-[#EF4444] text-base">
+                  -{base}đ cơ bản{selectedCode.requiresOfficialHandling ? '*' : ''}
+                </span>
+              </div>
+
+              {selectedCode.requiresOfficialHandling && (
+                <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-900 space-y-1">
+                  <p className="font-bold flex items-center gap-1.5">
+                    <ShieldAlert className="w-4 h-4 text-[#EF4444]" />
+                    Hành vi nghiêm trọng (*) theo Quyết định 67/QĐ-PTFPT
+                  </p>
+                  <p className="leading-relaxed">
+                    Điểm trừ chỉ là công cụ ghi nhận nội bộ, không thay thế biện pháp xử lý chính thức theo Quyết định 67. Cần báo cáo BGH và phối hợp gia đình.
+                  </p>
+                </div>
+              )}
+
               <div>
-                <p className="text-slate-500">Quy tắc thông báo phụ huynh</p>
-                <p className="font-semibold text-[#172B4D] mt-0.5">
-                  {selectedCode.notifyParent ? 'Tự động thông báo (sau xác minh nếu cấp 3–4)' : 'Lưu theo dõi nội bộ'}
-                </p>
+                <p className="text-xs text-slate-500">Nội dung hành vi vi phạm</p>
+                <p className="font-bold text-[#172B4D] mt-0.5">{selectedCode.nameVi}</p>
               </div>
+
               <div>
-                <p className="text-slate-500">Quy tắc phát hiện tái phạm</p>
-                <p className="font-semibold text-[#172B4D] mt-0.5 tabular-nums">
-                  Từ {selectedCode.repeatThreshold} lần trong {selectedCode.repeatWindowDays} ngày
-                </p>
+                <p className="text-xs text-slate-500">Bậc trừ điểm tái phạm trong tháng (Mục V)</p>
+                <div className="grid grid-cols-3 gap-2 mt-1.5 text-center text-xs">
+                  <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
+                    <p className="text-slate-500">Lần 1 (1×)</p>
+                    <p className="font-extrabold text-[#172B4D] tabular-nums mt-0.5">-{base}đ</p>
+                  </div>
+                  <div className="p-2.5 rounded-lg bg-amber-50/70 border border-amber-200">
+                    <p className="text-amber-800">Lần 2 (1,5×)</p>
+                    <p className="font-extrabold text-amber-800 tabular-nums mt-0.5">-{l2.points}đ</p>
+                  </div>
+                  <div className="p-2.5 rounded-lg bg-red-50/70 border border-red-200">
+                    <p className="text-red-800">Lần 3+ (2×)</p>
+                    <p className="font-extrabold text-[#EF4444] tabular-nums mt-0.5">-{l3.points}đ</p>
+                  </div>
+                </div>
               </div>
+
+              <div>
+                <p className="text-xs text-slate-500">Phẩm chất liên hệ (Chương trình GDPT 2018 & TT22)</p>
+                <div className="flex flex-wrap gap-1.5 mt-1.5">
+                  {(selectedCode.qualities ?? []).map((q) => (
+                    <span
+                      key={q}
+                      className="px-2.5 py-1 rounded-lg bg-[#EAF2FF] text-[#1D4ED8] text-xs font-bold"
+                    >
+                      {QUALITY_LABEL_MAP.get(q) || q}
+                    </span>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <p className="text-xs text-slate-500">Mô tả chi tiết</p>
+                <p className="text-slate-700 mt-0.5 leading-relaxed">{selectedCode.description || '—'}</p>
+              </div>
+
+              <div className="p-3.5 rounded-xl bg-[#EAF2FF]/60 border border-blue-100">
+                <p className="text-xs font-semibold text-[#172B4D]">Hướng xử lý giáo dục & phối hợp</p>
+                <p className="text-xs text-slate-700 mt-1 leading-relaxed">{selectedCode.guidance}</p>
+              </div>
+
+              {isAdmin && (
+                <div className="pt-4 border-t border-slate-100 flex justify-end">
+                  <Button onClick={() => openEdit(selectedCode)}>Chỉnh sửa & Cấu hình mã</Button>
+                </div>
+              )}
             </div>
-            {isAdmin && (
-              <div className="pt-4 border-t border-slate-100 flex justify-end">
-                <Button onClick={() => openEdit(selectedCode)}>Chỉnh sửa & Cấu hình điểm</Button>
-              </div>
-            )}
-          </div>
-        )}
+          );
+        })()}
       </Drawer>
 
       {/* Admin Edit / Configure Modal */}
       <Modal
         open={editOpen}
         onClose={() => setEditOpen(false)}
-        title={form.id ? `Cấu hình mã ${form.code}` : 'Thêm mã hành vi mới'}
+        title={form.id ? `Cấu hình mã ${form.code}` : 'Thêm mã lỗi mới'}
         maxWidth="max-w-2xl"
       >
         <form onSubmit={handleSave} className="space-y-4">
@@ -373,12 +530,12 @@ export const ViolationCodesPage: React.FC = () => {
                 disabled={Boolean(form.id)}
                 value={form.code || ''}
                 onChange={(e) => setForm((p) => ({ ...p, code: e.target.value }))}
-                placeholder="VD: L1-05"
+                placeholder="VD: L35"
                 className={`${inputCls} font-mono ${form.id ? 'bg-slate-50' : ''}`}
               />
             </div>
             <div>
-              <FieldLabel required>Cấp độ (1–4)</FieldLabel>
+              <FieldLabel required>Mức độ (1–4)</FieldLabel>
               <select
                 value={form.level || 1}
                 onChange={(e) => {
@@ -391,14 +548,14 @@ export const ViolationCodesPage: React.FC = () => {
                 }}
                 className={inputCls}
               >
-                <option value={1}>Cấp 1 · Nhẹ (-2đ)</option>
-                <option value={2}>Cấp 2 · Trung bình (-5đ)</option>
-                <option value={3}>Cấp 3 · Nặng (-7đ)</option>
-                <option value={4}>Cấp 4 · Nghiêm trọng (-10đ)</option>
+                <option value={1}>Mức 1 · Nhẹ ({LEVEL_RANGE_LABELS[1]})</option>
+                <option value={2}>Mức 2 · Trung bình ({LEVEL_RANGE_LABELS[2]})</option>
+                <option value={3}>Mức 3 · Nặng ({LEVEL_RANGE_LABELS[3]})</option>
+                <option value={4}>Mức 4 · Rất nghiêm trọng ({LEVEL_RANGE_LABELS[4]})</option>
               </select>
             </div>
             <div>
-              <FieldLabel>Điểm trừ cố định theo cấp</FieldLabel>
+              <FieldLabel required>Điểm trừ cơ bản (Lần 1)</FieldLabel>
               <input
                 type="number"
                 min={0}
@@ -412,7 +569,7 @@ export const ViolationCodesPage: React.FC = () => {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <FieldLabel required>Nhóm hành vi</FieldLabel>
+              <FieldLabel required>Nhóm mức hành vi</FieldLabel>
               <input
                 type="text"
                 required
@@ -435,7 +592,7 @@ export const ViolationCodesPage: React.FC = () => {
           </div>
 
           <div>
-            <FieldLabel required>Tên hành vi (Tiếng Việt)</FieldLabel>
+            <FieldLabel required>Tên hành vi vi phạm (Tiếng Việt)</FieldLabel>
             <input
               type="text"
               required
@@ -446,13 +603,29 @@ export const ViolationCodesPage: React.FC = () => {
           </div>
 
           <div>
-            <FieldLabel>Tên hành vi (Tiếng Anh)</FieldLabel>
-            <input
-              type="text"
-              value={form.nameEn || ''}
-              onChange={(e) => setForm((p) => ({ ...p, nameEn: e.target.value }))}
-              className={inputCls}
-            />
+            <FieldLabel>Phẩm chất liên hệ (Chương trình GDPT 2018)</FieldLabel>
+            <div className="flex flex-wrap gap-2">
+              {STUDENT_QUALITIES.map((q) => {
+                const checked = (form.qualities ?? []).includes(q.key);
+                return (
+                  <label
+                    key={q.key}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer ${
+                      checked
+                        ? 'bg-[#EAF2FF] border-[#2563EB] text-[#172B4D]'
+                        : 'bg-white border-slate-200 text-slate-600'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => toggleFormQuality(q.key)}
+                    />
+                    {q.label}
+                  </label>
+                );
+              })}
+            </div>
           </div>
 
           <div>
@@ -465,36 +638,22 @@ export const ViolationCodesPage: React.FC = () => {
             />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-center">
-            <div>
-              <FieldLabel>Ngưỡng tái phạm (lần)</FieldLabel>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+            <label className="flex items-center gap-2 text-xs font-semibold text-[#172B4D] cursor-pointer">
               <input
-                type="number"
-                min={1}
-                max={20}
-                value={form.repeatThreshold ?? 2}
-                onChange={(e) => setForm((p) => ({ ...p, repeatThreshold: Number(e.target.value) }))}
-                className={inputCls}
+                type="checkbox"
+                checked={Boolean(form.requiresOfficialHandling)}
+                onChange={(e) => setForm((p) => ({ ...p, requiresOfficialHandling: e.target.checked }))}
               />
-            </div>
-            <div>
-              <FieldLabel>Chu kỳ theo dõi (ngày)</FieldLabel>
-              <input
-                type="number"
-                min={1}
-                max={365}
-                value={form.repeatWindowDays ?? 30}
-                onChange={(e) => setForm((p) => ({ ...p, repeatWindowDays: Number(e.target.value) }))}
-                className={inputCls}
-              />
-            </div>
-            <label className="flex items-center gap-2 text-xs font-semibold text-[#172B4D] pt-5 cursor-pointer">
+              Hành vi nghiêm trọng (*) cần xử lý chính thức theo QĐ 67
+            </label>
+            <label className="flex items-center gap-2 text-xs font-semibold text-[#172B4D] cursor-pointer">
               <input
                 type="checkbox"
                 checked={Boolean(form.notifyParent)}
                 onChange={(e) => setForm((p) => ({ ...p, notifyParent: e.target.checked }))}
               />
-              Thông báo phụ huynh
+              Tự động thông báo phụ huynh
             </label>
           </div>
 
@@ -514,8 +673,8 @@ export const ViolationCodesPage: React.FC = () => {
           setImportOpen(false);
           setImportRows([]);
         }}
-        title="Nhập Ngân hàng mã lỗi từ tệp Excel gốc"
-        subtitle="Giữ nguyên Mã, Cấp độ, Tên tiếng Việt, Tên tiếng Anh. Không tự gán điểm trừ nếu tệp chưa cung cấp."
+        title="Nhập danh mục mã lỗi từ tệp Excel"
+        subtitle="Hỗ trợ nhập hàng loạt cột Mã lỗi, Mức độ, Hành vi vi phạm, Điểm trừ."
         maxWidth="max-w-3xl"
       >
         <div className="space-y-4">
@@ -531,18 +690,21 @@ export const ViolationCodesPage: React.FC = () => {
                 <thead>
                   <tr className="border-b border-slate-100 bg-slate-50 text-slate-500">
                     <th className="p-2.5">Mã</th>
-                    <th className="p-2.5">Cấp</th>
-                    <th className="p-2.5">Tiếng Việt</th>
-                    <th className="p-2.5">Điểm</th>
+                    <th className="p-2.5">Mức</th>
+                    <th className="p-2.5">Hành vi vi phạm</th>
+                    <th className="p-2.5">Điểm trừ</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {importRows.map((r, idx) => (
                     <tr key={idx}>
-                      <td className="p-2.5 font-mono font-bold">{r.code}</td>
-                      <td className="p-2.5">{r.level}</td>
+                      <td className="p-2.5 font-mono font-bold">
+                        {r.code}
+                        {r.requiresOfficialHandling ? '*' : ''}
+                      </td>
+                      <td className="p-2.5">Mức {r.level}</td>
                       <td className="p-2.5">{r.nameVi}</td>
-                      <td className="p-2.5">{r.points >= 0 ? `-${r.points}` : 'Chờ cấu hình'}</td>
+                      <td className="p-2.5">-{r.points}đ</td>
                     </tr>
                   ))}
                 </tbody>

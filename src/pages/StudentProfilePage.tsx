@@ -1,8 +1,12 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
+  Award,
   Bell,
   Calendar,
+  CheckCircle2,
+  ClipboardCheck,
   Download,
   FileSpreadsheet,
   Filter,
@@ -22,12 +26,22 @@ import {
   YAxis,
 } from 'recharts';
 import { useApp } from '../context/AppContext';
-import { getCurrentMonthKey, getScoreTier } from '../types';
+import {
+  LEVEL_RANGE_LABELS,
+  MONTHLY_RANK_TIERS,
+  STUDENT_QUALITIES,
+  StudentQuality,
+  TT22Rating,
+  TT22_RATINGS,
+  evaluateMonthlyRank,
+  getCurrentMonthKey,
+} from '../types';
 import {
   Avatar,
   Button,
   Card,
   EmptyState,
+  FieldLabel,
   LevelLabel,
   ProgressBar,
   SeverityLabel,
@@ -36,7 +50,16 @@ import {
 } from '../components/ui/Primitives';
 import { exportToExcel } from '../utils/excel';
 
-type ProfileTab = 'overview' | 'violations' | 'scores' | 'notifications' | 'support';
+type ProfileTab = 'overview' | 'evaluation' | 'violations' | 'scores' | 'notifications' | 'support';
+
+const TT22_MAP = new Map(TT22_RATINGS.map((r) => [r.key, r]));
+const DEFAULT_QUALITY_LEVELS: Record<StudentQuality, TT22Rating> = {
+  YEU_NUOC: 'TOT',
+  NHAN_AI: 'TOT',
+  CHAM_CHI: 'TOT',
+  TRUNG_THUC: 'TOT',
+  TRACH_NHIEM: 'TOT',
+};
 
 function isSameDay(iso: string, ref: Date): boolean {
   const d = new Date(iso);
@@ -64,10 +87,12 @@ export const StudentProfilePage: React.FC = () => {
     visibleNotifications,
     violationCodes,
     studentMetricsMap,
+    tt22Evaluations,
     settings,
     navigate,
     setSelectedViolationId,
     setQuickEntryOpen,
+    saveTT22Evaluation,
     addToast,
   } = useApp();
 
@@ -84,6 +109,50 @@ export const StudentProfilePage: React.FC = () => {
 
   const currentMonth = getCurrentMonthKey();
   const today = useMemo(() => new Date(), []);
+
+  const canEvaluateTT22 =
+    activeUser?.role === 'GVCN' || activeUser?.role === 'BGH' || activeUser?.role === 'ADMIN';
+
+  const savedTT22 = student ? tt22Evaluations[`${student.id}_${currentMonth}`] : undefined;
+  const [tt22Rating, setTt22Rating] = useState<TT22Rating>('TOT');
+  const [qualityLevels, setQualityLevels] =
+    useState<Record<StudentQuality, TT22Rating>>(DEFAULT_QUALITY_LEVELS);
+  const [teacherComment, setTeacherComment] = useState('');
+  const [studentSelfReview, setStudentSelfReview] = useState('');
+  const [parentFeedbackSummary, setParentFeedbackSummary] = useState('');
+
+  useEffect(() => {
+    if (!student) return;
+    if (savedTT22) {
+      setTt22Rating(savedTT22.tt22Rating);
+      setQualityLevels({ ...savedTT22.qualityLevels });
+      setTeacherComment(savedTT22.teacherComment);
+      setStudentSelfReview(savedTT22.studentSelfReview || '');
+      setParentFeedbackSummary(savedTT22.parentFeedbackSummary || '');
+    } else {
+      const m = studentMetricsMap[student.id];
+      const qc = m?.qualityViolationCounts;
+      setQualityLevels({
+        YEU_NUOC: (qc?.YEU_NUOC ?? 0) === 0 ? 'TOT' : (qc?.YEU_NUOC ?? 0) === 1 ? 'KHA' : 'DAT',
+        NHAN_AI: (qc?.NHAN_AI ?? 0) === 0 ? 'TOT' : (qc?.NHAN_AI ?? 0) === 1 ? 'KHA' : 'DAT',
+        CHAM_CHI: (qc?.CHAM_CHI ?? 0) === 0 ? 'TOT' : (qc?.CHAM_CHI ?? 0) === 1 ? 'KHA' : 'DAT',
+        TRUNG_THUC: (qc?.TRUNG_THUC ?? 0) === 0 ? 'TOT' : (qc?.TRUNG_THUC ?? 0) === 1 ? 'KHA' : 'DAT',
+        TRACH_NHIEM: (qc?.TRACH_NHIEM ?? 0) === 0 ? 'TOT' : (qc?.TRACH_NHIEM ?? 0) <= 2 ? 'KHA' : 'DAT',
+      });
+      setTt22Rating(
+        (m?.currentScore ?? 100) >= 90 && !m?.hasOfficialHandlingViolation
+          ? 'TOT'
+          : (m?.currentScore ?? 100) >= 80
+            ? 'KHA'
+            : (m?.currentScore ?? 100) >= 50
+              ? 'DAT'
+              : 'CHUA_DAT',
+      );
+      setTeacherComment('');
+      setStudentSelfReview('');
+      setParentFeedbackSummary('');
+    }
+  }, [student?.id, savedTT22, studentMetricsMap]);
 
   if (!student) {
     return (
@@ -103,7 +172,8 @@ export const StudentProfilePage: React.FC = () => {
   const score = metrics?.currentScore ?? 100;
   const scoreDelta = metrics?.scoreDelta ?? 0;
   const deductedThisMonth = metrics?.deductedThisMonth ?? 0;
-  const tier = getScoreTier(score, settings);
+  const tier = metrics?.monthlyRank ?? evaluateMonthlyRank(score);
+  const savedTT22Meta = savedTT22 ? TT22_MAP.get(savedTT22.tt22Rating) : null;
 
   const allStudentViolations = useMemo(
     () =>
@@ -111,6 +181,14 @@ export const StudentProfilePage: React.FC = () => {
         .filter((v) => v.studentId === student.id)
         .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt)),
     [visibleViolations, student.id],
+  );
+
+  const monthActiveViolations = useMemo(
+    () =>
+      allStudentViolations.filter(
+        (v) => v.monthKey === currentMonth && v.status !== 'CANCELLED',
+      ),
+    [allStudentViolations, currentMonth],
   );
 
   const reporterOptions = useMemo(() => {
@@ -291,8 +369,24 @@ export const StudentProfilePage: React.FC = () => {
                           : 'bg-red-50 text-[#EF4444]'
                   }`}
                 >
-                  {tier.label}
+                  Xếp loại tháng: {tier.label}
                 </span>
+                {savedTT22Meta && (
+                  <span
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold ${
+                      savedTT22Meta.tone === 'success'
+                        ? 'bg-emerald-50 text-[#16A34A]'
+                        : savedTT22Meta.tone === 'info'
+                          ? 'bg-[#EAF2FF] text-[#2563EB]'
+                          : savedTT22Meta.tone === 'warning'
+                            ? 'bg-amber-50 text-amber-700'
+                            : 'bg-red-50 text-[#EF4444]'
+                    }`}
+                  >
+                    <Award className="w-3.5 h-3.5" />
+                    KQRL TT22: {savedTT22Meta.label}
+                  </span>
+                )}
                 <span
                   className={`inline-flex items-center gap-1 text-xs font-bold ${
                     scoreDelta > 0
@@ -310,6 +404,12 @@ export const StudentProfilePage: React.FC = () => {
                   {scoreDelta > 0 ? `+${scoreDelta}` : scoreDelta}đ so với tháng trước ({student.previousMonthScore}đ)
                 </span>
               </div>
+              {tier.capReason && (
+                <div className="mt-2.5 inline-flex items-start gap-1.5 px-3 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-[11px] font-semibold text-amber-900">
+                  <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
+                  <span>{tier.capReason}</span>
+                </div>
+              )}
             </div>
           </div>
 
@@ -376,8 +476,9 @@ export const StudentProfilePage: React.FC = () => {
         {(
           [
             { id: 'overview', label: 'Tổng quan' },
+            { id: 'evaluation', label: 'Đánh giá & TT22' },
             { id: 'violations', label: `Tất cả lỗi vi phạm (${allStudentViolations.length})` },
-            { id: 'scores', label: 'Biểu đồ điểm văn minh' },
+            { id: 'scores', label: 'Biểu đồ điểm tháng' },
             { id: 'notifications', label: `Thông báo (${stuNotifs.length})` },
             { id: 'support', label: `Cam kết & Hỗ trợ (${stuCommitments.length + stuInterventions.length})` },
           ] as { id: ProfileTab; label: string }[]
@@ -546,6 +647,267 @@ export const StudentProfilePage: React.FC = () => {
         </div>
       )}
 
+      {/* TAB: EVALUATION (6-TIER MONTHLY RANK + 5 GDPT 2018 QUALITIES + TT22 KQRL) */}
+      {tab === 'evaluation' && (
+        <div className="space-y-5">
+          {/* Card 1: 6-Tier Monthly Rating Scale (Mục II & Mục VII) */}
+          <Card className="space-y-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base font-bold text-[#172B4D]">
+                  1. Xếp loại học sinh hàng tháng (Thang 6 mức — Mục II & Mục VII)
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Điểm hiện tại: <strong className="text-[#172B4D]">{score}/100đ</strong> · Xếp loại áp dụng:{' '}
+                  <strong className="text-[#2563EB]">{tier.label}</strong>
+                </p>
+              </div>
+              {tier.isCapped && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-xs font-bold text-amber-800">
+                  <AlertTriangle className="w-3.5 h-3.5" />
+                  Đang áp dụng giới hạn xếp loại Mục VII
+                </span>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+              {MONTHLY_RANK_TIERS.map((t) => {
+                const isCurrent = tier.key === t.key;
+                return (
+                  <div
+                    key={t.key}
+                    className={`p-3 rounded-xl border transition-all ${
+                      isCurrent
+                        ? 'bg-[#EAF2FF] border-[#2563EB] ring-1 ring-[#2563EB]/30'
+                        : 'bg-slate-50/60 border-slate-100'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-xs font-extrabold text-[#172B4D]">{t.label}</span>
+                      {isCurrent && <CheckCircle2 className="w-3.5 h-3.5 text-[#2563EB] shrink-0" />}
+                    </div>
+                    <p className="text-xs font-bold text-[#2563EB] tabular-nums mt-0.5">{t.rangeLabel}đ</p>
+                    <p className="text-[10.5px] text-slate-500 mt-1 leading-snug">{t.guidance}</p>
+                  </div>
+                );
+              })}
+            </div>
+
+            {tier.capReason && (
+              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <span>{tier.capReason}</span>
+              </div>
+            )}
+          </Card>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            {/* Card 2: Evidence by 5 GDPT 2018 Qualities */}
+            <Card className="lg:col-span-5 space-y-3">
+              <div>
+                <h2 className="text-base font-bold text-[#172B4D]">
+                  2. Minh chứng theo 5 phẩm chất GDPT 2018
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Tổng hợp lỗi vi phạm trong tháng {currentMonth} liên hệ với từng phẩm chất (không quy đổi cơ học).
+                </p>
+              </div>
+              <div className="space-y-2.5">
+                {STUDENT_QUALITIES.map((q) => {
+                  const codeLookup = new Map(violationCodes.map((c) => [c.id, c]));
+                  const relatedViolations = monthActiveViolations.filter((v) => {
+                    const quals = v.qualities?.length
+                      ? v.qualities
+                      : codeLookup.get(v.violationCodeId)?.qualities || [];
+                    return quals.includes(q.key);
+                  });
+                  return (
+                    <div
+                      key={q.key}
+                      className="p-3 rounded-xl border border-slate-100 bg-slate-50/70 space-y-1.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-extrabold text-[#172B4D]">{q.label}</span>
+                        <span
+                          className={`text-[11px] font-bold px-2 py-0.5 rounded-md ${
+                            relatedViolations.length > 0
+                              ? 'bg-red-50 text-[#EF4444]'
+                              : 'bg-emerald-50 text-[#16A34A]'
+                          }`}
+                        >
+                          {relatedViolations.length > 0
+                            ? `${relatedViolations.length} lượt vi phạm`
+                            : 'Chưa ghi nhận lỗi'}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-500 leading-relaxed">{q.criteria}</p>
+                      {relatedViolations.length > 0 && (
+                        <div className="flex flex-wrap gap-1 pt-1">
+                          {relatedViolations.map((rv) => (
+                            <button
+                              key={rv.id}
+                              type="button"
+                              onClick={() => setSelectedViolationId(rv.id)}
+                              className="px-2 py-0.5 rounded bg-white border border-red-200 text-[10.5px] font-mono font-bold text-[#DC2626] hover:bg-red-50 cursor-pointer"
+                            >
+                              {rv.violationCode} (-{rv.pointsDeducted}đ)
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </Card>
+
+            {/* Card 3: Official Thông tư 22/2021/TT-BGDĐT Evaluation Form */}
+            <Card className="lg:col-span-7 space-y-4">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-bold text-[#172B4D] flex items-center gap-2">
+                    <ClipboardCheck className="w-4 h-4 text-[#2563EB]" />
+                    3. Đánh giá Kết quả rèn luyện (KQRL) — Thông tư 22/2021/TT-BGDĐT
+                  </h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Không quy đổi cơ học điểm trừ tháng sang KQRL. GVCN kết hợp dữ liệu vi phạm, sự tiến bộ và phản hồi gia đình để nhận xét.
+                  </p>
+                </div>
+                {savedTT22 && (
+                  <span className="text-[11px] font-semibold text-slate-400 shrink-0">
+                    Cập nhật bởi {savedTT22.updatedBy}
+                  </span>
+                )}
+              </div>
+
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!canEvaluateTT22) return;
+                  await saveTT22Evaluation({
+                    studentId: student.id,
+                    monthKey: currentMonth,
+                    tt22Rating,
+                    qualityLevels,
+                    teacherComment,
+                    studentSelfReview,
+                    parentFeedbackSummary,
+                  });
+                }}
+                className="space-y-4"
+              >
+                {/* Per-quality rating */}
+                <div>
+                  <FieldLabel>Mức đạt theo từng phẩm chất (5 phẩm chất GDPT 2018)</FieldLabel>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {STUDENT_QUALITIES.map((q) => (
+                      <div
+                        key={q.key}
+                        className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl border border-slate-200 bg-white"
+                      >
+                        <span className="text-xs font-bold text-[#172B4D]">{q.label}</span>
+                        <select
+                          disabled={!canEvaluateTT22}
+                          value={qualityLevels[q.key]}
+                          onChange={(e) =>
+                            setQualityLevels((prev) => ({
+                              ...prev,
+                              [q.key]: e.target.value as TT22Rating,
+                            }))
+                          }
+                          className="h-8 px-2 rounded-lg border border-slate-200 bg-slate-50 text-xs font-bold text-[#172B4D] disabled:opacity-70"
+                        >
+                          {TT22_RATINGS.map((r) => (
+                            <option key={r.key} value={r.key}>
+                              {r.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Overall TT22 rating */}
+                <div>
+                  <FieldLabel required>Mức đánh giá KQRL chung theo Điều 8 Thông tư 22</FieldLabel>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {TT22_RATINGS.map((r) => {
+                      const active = tt22Rating === r.key;
+                      return (
+                        <button
+                          key={r.key}
+                          type="button"
+                          disabled={!canEvaluateTT22}
+                          onClick={() => canEvaluateTT22 && setTt22Rating(r.key)}
+                          className={`p-2.5 rounded-xl border text-left transition-all ${
+                            canEvaluateTT22 ? 'cursor-pointer' : 'cursor-default opacity-85'
+                          } ${
+                            active
+                              ? 'bg-[#EAF2FF] border-[#2563EB] ring-1 ring-[#2563EB]/30'
+                              : 'bg-white border-slate-200 hover:border-slate-300'
+                          }`}
+                        >
+                          <p className="text-xs font-extrabold text-[#172B4D]">{r.label}</p>
+                          <p className="text-[10px] text-slate-500 mt-0.5 leading-snug">{r.criteria}</p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div>
+                  <FieldLabel required>Nhận xét định tính của Giáo viên Chủ nhiệm</FieldLabel>
+                  <textarea
+                    required
+                    disabled={!canEvaluateTT22}
+                    rows={3}
+                    value={teacherComment}
+                    onChange={(e) => setTeacherComment(e.target.value)}
+                    placeholder="Ghi nhận điểm mạnh, biểu hiện tiến bộ và định hướng rèn luyện của học sinh..."
+                    className={`${inputCls} disabled:bg-slate-50`}
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <FieldLabel>Học sinh tự nhận xét</FieldLabel>
+                    <textarea
+                      disabled={!canEvaluateTT22}
+                      rows={2}
+                      value={studentSelfReview}
+                      onChange={(e) => setStudentSelfReview(e.target.value)}
+                      placeholder="Học sinh tự đánh giá việc rèn luyện trong tháng..."
+                      className={`${inputCls} disabled:bg-slate-50`}
+                    />
+                  </div>
+                  <div>
+                    <FieldLabel>Phản hồi từ gia đình / phụ huynh</FieldLabel>
+                    <textarea
+                      disabled={!canEvaluateTT22}
+                      rows={2}
+                      value={parentFeedbackSummary}
+                      onChange={(e) => setParentFeedbackSummary(e.target.value)}
+                      placeholder="Trao đổi & ghi nhận phối hợp từ phụ huynh..."
+                      className={`${inputCls} disabled:bg-slate-50`}
+                    />
+                  </div>
+                </div>
+
+                {canEvaluateTT22 && (
+                  <div className="flex justify-end pt-2 border-t border-slate-100">
+                    <Button type="submit">
+                      <Award className="w-4 h-4" />
+                      Lưu đánh giá KQRL Thông tư 22
+                    </Button>
+                  </div>
+                )}
+              </form>
+            </Card>
+          </div>
+        </div>
+      )}
+
       {/* TAB 2: ALL VIOLATIONS RECORDED BY ALL TEACHERS WITH FILTERS */}
       {tab === 'violations' && (
         <Card padding="none" className="overflow-hidden">
@@ -586,11 +948,11 @@ export const StudentProfilePage: React.FC = () => {
                 onChange={(e) => setLevelFilter(e.target.value)}
                 className={inputCls}
               >
-                <option value="ALL">Tất cả cấp độ</option>
-                <option value="1">Cấp 1 (-2đ)</option>
-                <option value="2">Cấp 2 (-5đ)</option>
-                <option value="3">Cấp 3 (-7đ)</option>
-                <option value="4">Cấp 4 (-10đ)</option>
+                <option value="ALL">Tất cả 4 mức độ</option>
+                <option value="1">Mức 1 ({LEVEL_RANGE_LABELS[1]})</option>
+                <option value="2">Mức 2 ({LEVEL_RANGE_LABELS[2]})</option>
+                <option value="3">Mức 3 ({LEVEL_RANGE_LABELS[3]})</option>
+                <option value="4">Mức 4 ({LEVEL_RANGE_LABELS[4]})</option>
               </select>
 
               <select

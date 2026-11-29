@@ -29,17 +29,22 @@ import {
   CommitmentItem,
   InterventionItem,
   LEVEL_DEDUCTION_POINTS,
+  MonthlyRankEvaluation,
   NotificationItem,
   PageRoute,
   SchoolYear,
   Student,
+  StudentQuality,
+  StudentTT22Evaluation,
   SystemSetting,
   Teacher,
   UserAccount,
   UserRole,
   ViolationCode,
   ViolationRecord,
+  calculateRepeatDeduction,
   clampText,
+  evaluateMonthlyRank,
   getCurrentMonthKey,
   getEducationLevelFromGrade,
   renderParentMessageTemplate,
@@ -85,6 +90,11 @@ export interface StudentMetrics {
   violationCountMonth: number;
   repeatCountMonth: number;
   openAlertsCount: number;
+  hasLevel3OrAbove: boolean;
+  hasOfficialHandlingViolation: boolean;
+  maxRepeatCount: number;
+  monthlyRank: MonthlyRankEvaluation;
+  qualityViolationCounts: Record<StudentQuality, number>;
   needsAttention: boolean;
   attentionReason: string;
 }
@@ -138,6 +148,7 @@ interface AppContextValue {
   commitments: CommitmentItem[];
   auditLogs: AuditLogItem[];
   settings: SystemSetting;
+  tt22Evaluations: Record<string, StudentTT22Evaluation>;
 
   // Derived RBAC-filtered data
   visibleStudents: Student[];
@@ -206,6 +217,9 @@ interface AppContextValue {
   createNotification: (item: Omit<NotificationItem, 'id'>) => Promise<void>;
   markNotificationRead: (notifId: string, parentReply?: string) => Promise<void>;
   updateSystemSettings: (next: Partial<SystemSetting>, reason: string) => Promise<void>;
+  saveTT22Evaluation: (
+    payload: Omit<StudentTT22Evaluation, 'id' | 'updatedAt' | 'updatedBy'>,
+  ) => Promise<void>;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -267,6 +281,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [commitments, setCommitments] = useState<CommitmentItem[]>(DEMO_COMMITMENTS);
   const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>(DEMO_AUDIT_LOGS);
   const [settings, setSettings] = useState<SystemSetting>(DEFAULT_SYSTEM_SETTINGS);
+  const [tt22Evaluations, setTt22Evaluations] = useState<Record<string, StudentTT22Evaluation>>({});
 
   const addToast = (type: ToastItem['type'], message: string) => {
     const id = makeId('toast');
@@ -748,6 +763,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const studentMetricsMap = useMemo<Record<string, StudentMetrics>>(() => {
     const map: Record<string, StudentMetrics> = {};
     const baseScore = 100;
+    const codeLookup = new Map(violationCodes.map((c) => [c.id, c]));
     students.forEach((stu) => {
       const stuRecordsMonth = violationRecords.filter(
         (v) => v.studentId === stu.id && v.monthKey === currentMonthKey && v.status !== 'CANCELLED',
@@ -758,14 +774,47 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const repeatCountMonth = stuRecordsMonth.filter((v) => v.isRepeat).length;
       const openAlertsCount = alerts.filter((a) => a.studentId === stu.id && a.status !== 'RESOLVED').length;
 
+      const hasLevel3OrAbove = stuRecordsMonth.some((v) => v.level >= 3);
+      const hasOfficialHandlingViolation = stuRecordsMonth.some(
+        (v) => Boolean(v.requiresOfficialHandling || codeLookup.get(v.violationCodeId)?.requiresOfficialHandling),
+      );
+      const codeCounts = new Map<string, number>();
+      const qualityViolationCounts: Record<StudentQuality, number> = {
+        YEU_NUOC: 0,
+        NHAN_AI: 0,
+        CHAM_CHI: 0,
+        TRUNG_THUC: 0,
+        TRACH_NHIEM: 0,
+      };
+      stuRecordsMonth.forEach((v) => {
+        codeCounts.set(v.violationCodeId, (codeCounts.get(v.violationCodeId) || 0) + 1);
+        const quals = v.qualities?.length ? v.qualities : codeLookup.get(v.violationCodeId)?.qualities || [];
+        quals.forEach((q) => {
+          qualityViolationCounts[q] = (qualityViolationCounts[q] || 0) + 1;
+        });
+      });
+      const maxRepeatCount = Math.max(
+        0,
+        ...Array.from(codeCounts.values()),
+        ...stuRecordsMonth.map((v) => v.repeatCount || 1),
+      );
+
+      const monthlyRank = evaluateMonthlyRank(currentScore, {
+        hasLevel3OrAbove,
+        hasOfficialHandlingViolation,
+        maxRepeatCount,
+      });
+
       const reasons: string[] = [];
       if (currentScore < settings.warningThreshold) {
-        reasons.push(`Điểm văn minh (${currentScore}) dưới ngưỡng ${settings.warningThreshold}`);
+        reasons.push(`Điểm (${currentScore}) thuộc mức ${monthlyRank.label}`);
       } else if (currentScore < settings.adjustThreshold) {
-        reasons.push(`Điểm văn minh (${currentScore}) cần lưu ý`);
+        reasons.push(`Điểm (${currentScore}) cần nhắc nhở`);
       }
-      if (repeatCountMonth > 0) reasons.push(`Tái phạm ${repeatCountMonth} lượt trong tháng`);
-      if (stuRecordsMonth.some((v) => v.level >= 3)) reasons.push('Có vi phạm cấp 3–4');
+      if (hasOfficialHandlingViolation) reasons.push('Có hành vi nghiêm trọng (*) theo QĐ 67');
+      if (maxRepeatCount >= 4) reasons.push(`Tái phạm ${maxRepeatCount} lần cùng lỗi (xử lý QĐ 67)`);
+      else if (repeatCountMonth > 0) reasons.push(`Tái phạm ${repeatCountMonth} lượt trong tháng`);
+      if (hasLevel3OrAbove) reasons.push('Có vi phạm Mức độ 3–4');
 
       map[stu.id] = {
         student: stu,
@@ -775,12 +824,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         violationCountMonth: stuRecordsMonth.length,
         repeatCountMonth,
         openAlertsCount,
+        hasLevel3OrAbove,
+        hasOfficialHandlingViolation,
+        maxRepeatCount,
+        monthlyRank,
+        qualityViolationCounts,
         needsAttention: reasons.length > 0,
         attentionReason: reasons.join(' · ') || 'Ổn định',
       };
     });
     return map;
-  }, [students, violationRecords, alerts, settings, currentMonthKey]);
+  }, [students, violationRecords, violationCodes, alerts, settings, currentMonthKey]);
 
   // Strict 5-Role RBAC visibility selectors
   const visibleClasses = useMemo(() => {
@@ -942,7 +996,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       teachers.find((t) => t.userId === reporterId)?.subject ||
       'Giáo dục';
     const monthKey = payload.occurredAt.slice(0, 7) || currentMonthKey;
-    const points = vc.points >= 0 ? vc.points : LEVEL_DEDUCTION_POINTS[vc.level];
+    const basePoints = vc.points >= 0 ? vc.points : LEVEL_DEDUCTION_POINTS[vc.level];
 
     let created = 0;
     let skippedDuplicates = 0;
@@ -966,7 +1020,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       }
 
-      // Count monthly occurrences of the same violation code
+      // Count monthly occurrences of the same violation code & apply Mục V repeat multiplier
       const priorSameMonth = violationRecords.filter(
         (v) =>
           v.studentId === sid &&
@@ -976,6 +1030,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       );
       const repeatCount = priorSameMonth.length + 1;
       const isRepeat = repeatCount >= 2;
+      const repeatCalc = calculateRepeatDeduction(basePoints, repeatCount);
+      const points = repeatCalc.points;
 
       const beforeScore = studentMetricsMap[stu.id]?.currentScore ?? 100;
       const projectedScore = Math.max(0, beforeScore - points);
@@ -1045,7 +1101,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         violationNameEn: vc.nameEn,
         level: vc.level,
         groupName: vc.groupName,
+        basePoints,
+        repeatMultiplier: repeatCalc.multiplier,
         pointsDeducted: points,
+        requiresOfficialHandling: Boolean(vc.requiresOfficialHandling),
+        qualities: vc.qualities,
         occurredAt: payload.occurredAt,
         location: clampText(payload.location || 'Lớp học', 100),
         description: clampText(payload.description || vc.nameVi, 1000),
@@ -1066,8 +1126,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           {
             at: new Date().toISOString(),
             actor: `${reporterName} (${reporterSubject})`,
-            label: 'Ghi nhận vi phạm & trừ điểm văn minh',
-            detail: `${vc.code} · Cấp ${vc.level} (-${points}đ) · Lần ${repeatCount}/tháng`,
+            label: 'Ghi nhận vi phạm & trừ điểm theo QĐ 67',
+            detail: `${vc.code} · Mức ${vc.level} (-${points}đ, ${repeatCalc.ruleLabel})${
+              vc.requiresOfficialHandling ? ' · Hành vi (*) cần xử lý theo QĐ 67' : ''
+            }`,
           },
         ],
         isDemo: !canPersistToFirestore,
@@ -1079,20 +1141,33 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const { id: _id, timeline: _tl, ...fsPayload } = newRecord;
       await persistDoc('violationRecords', id, fsPayload as unknown as Record<string, unknown>, true);
 
-      // Alert generation check
-      if (isRepeat || vc.level >= 3 || projectedScore < settings.adjustThreshold) {
+      // Alert generation check (including Mục V escalation & QĐ 67 official handling *)
+      if (
+        isRepeat ||
+        vc.level >= 3 ||
+        vc.requiresOfficialHandling ||
+        repeatCalc.requiresParentEscalation ||
+        projectedScore < settings.adjustThreshold
+      ) {
         const alertId = makeId('al');
         const severity: AlertItem['severity'] =
-          projectedScore < settings.warningThreshold || vc.level === 4
+          projectedScore < settings.warningThreshold ||
+          vc.level === 4 ||
+          vc.requiresOfficialHandling ||
+          repeatCount >= 4
             ? 'CRITICAL'
-            : vc.level === 3
+            : vc.level === 3 || repeatCount === 3
               ? 'HIGH'
               : 'WARNING';
-        const reasonText = isRepeat
-          ? `Tái phạm mã ${vc.code} lần thứ ${repeatCount} trong tháng (điểm văn minh còn ${projectedScore}/100).`
-          : vc.level >= 3
-            ? `Vi phạm cấp độ ${vc.level} (${vc.code}, -${points}đ). Điểm văn minh còn ${projectedScore}/100.`
-            : `Điểm văn minh tháng giảm xuống ${projectedScore}/100 điểm.`;
+        const reasonText = vc.requiresOfficialHandling
+          ? `Hành vi nghiêm trọng (*) theo QĐ 67: ${vc.code} – ${vc.nameVi} (-${points}đ). Điểm trừ chỉ là công cụ nội bộ, cần áp dụng biện pháp xử lý chính thức theo QĐ 67.`
+          : repeatCount >= 4
+            ? `Tái phạm mã ${vc.code} lần thứ ${repeatCount} trong tháng (-${points}đ, 2×). GVCN cần phối hợp PHHS và xem xét biện pháp theo QĐ 67 (điểm còn ${projectedScore}/100).`
+            : isRepeat
+              ? `Tái phạm mã ${vc.code} lần thứ ${repeatCount} trong tháng (${repeatCalc.multiplier}× → -${points}đ, điểm còn ${projectedScore}/100).`
+              : vc.level >= 3
+                ? `Vi phạm Mức độ ${vc.level} (${vc.code}, -${points}đ; không xếp Xuất sắc tháng này theo Mục VII). Điểm còn ${projectedScore}/100.`
+                : `Điểm hàng tháng giảm xuống ${projectedScore}/100 điểm.`;
         const newAlert: AlertItem = {
           id: alertId,
           studentId: stu.id,
@@ -1101,10 +1176,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           className: stu.className,
           homeroomTeacherId: stu.homeroomTeacherId,
           parentUserId: stu.parentUserId,
-          type: isRepeat ? `Tái phạm mã ${vc.code} (${repeatCount} lần)` : vc.level >= 3 ? `Vi phạm cấp ${vc.level}` : 'Điểm văn minh giảm',
+          type: vc.requiresOfficialHandling
+            ? `Hành vi (*) QĐ 67 · ${vc.code}`
+            : isRepeat
+              ? `Tái phạm mã ${vc.code} (lần ${repeatCount})`
+              : vc.level >= 3
+                ? `Vi phạm Mức ${vc.level}`
+                : 'Điểm tháng giảm',
           severity,
           reason: reasonText,
-          suggestedAction: vc.guidance || 'GVCN trao đổi nhắc nhở học sinh và phối hợp phụ huynh.',
+          suggestedAction:
+            vc.requiresOfficialHandling || repeatCount >= 4
+              ? `${vc.guidance || 'GVCN phối hợp PHHS và BGH áp dụng biện pháp chính thức theo Quyết định 67/QĐ-PTFPT.'}`
+              : vc.guidance || 'GVCN trao đổi nhắc nhở học sinh và phối hợp phụ huynh.',
           assigneeName: stu.homeroomTeacherName || 'GVCN',
           status: 'OPEN',
           isDemo: !canPersistToFirestore,
@@ -1125,8 +1209,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         studentId: stu.id,
         studentName: stu.fullName,
         classId: stu.classId,
-        title: `Ghi nhận lỗi ${vc.code} (-${points}đ) — ${stu.fullName} (${stu.className})`,
-        body: `${reporterName} (Môn ${reporterSubject}) đã ghi nhận lỗi ${vc.code} – ${vc.nameVi} (Cấp ${vc.level}, lần ${repeatCount} trong tháng). Điểm văn minh hiện tại của em là ${projectedScore}/100.`,
+        title: `Ghi nhận lỗi ${vc.code}${vc.requiresOfficialHandling ? '*' : ''} (-${points}đ) — ${stu.fullName} (${stu.className})`,
+        body: `${reporterName} (Môn ${reporterSubject}) đã ghi nhận lỗi ${vc.code} – ${vc.nameVi} (Mức ${vc.level}, lần ${repeatCount} trong tháng, ${repeatCalc.ruleLabel}). Điểm tháng hiện tại của em là ${projectedScore}/100.`,
         coordinationNote: payload.description ? `Mô tả thêm: ${payload.description}` : vc.guidance,
         status: 'SENT',
         isDemo: !canPersistToFirestore,
@@ -1147,7 +1231,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           studentId: stu.id,
           studentName: stu.fullName,
           classId: stu.classId,
-          title: `Thông báo điểm văn minh — ${stu.fullName} (${stu.className})`,
+          title: `Thông báo đánh giá rèn luyện — ${stu.fullName} (${stu.className})`,
           body: parentMsgFinal,
           coordinationNote: vc.guidance,
           status: 'SENT',
@@ -1165,9 +1249,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         objectType: 'violationRecords',
         objectId: id,
         objectLabel: `${recordCode} (${stu.fullName} · ${stu.className})`,
-        beforeSummary: `Điểm văn minh: ${beforeScore}/100`,
-        afterSummary: `${vc.code} · Cấp ${vc.level} · -${points}đ · Còn ${projectedScore}/100 · Lần ${repeatCount}/tháng`,
-        reason: payload.description || 'Ghi nhận vi phạm & thông báo GVCN + Phụ huynh',
+        beforeSummary: `Điểm tháng: ${beforeScore}/100`,
+        afterSummary: `${vc.code} · Mức ${vc.level} · -${points}đ (${repeatCalc.multiplier}×) · Còn ${projectedScore}/100 · Lần ${repeatCount}/tháng`,
+        reason: payload.description || 'Ghi nhận vi phạm theo QĐ 67 & thông báo GVCN + Phụ huynh',
       });
 
       created += 1;
@@ -1746,6 +1830,33 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     addToast('success', 'Đã lưu cấu hình hệ thống và mẫu thông báo phụ huynh.');
   };
 
+  const saveTT22Evaluation: AppContextValue['saveTT22Evaluation'] = async (payload) => {
+    const stu = students.find((s) => s.id === payload.studentId);
+    const key = `${payload.studentId}_${payload.monthKey}`;
+    const record: StudentTT22Evaluation = {
+      ...payload,
+      id: key,
+      teacherComment: clampText(payload.teacherComment, 1500),
+      studentSelfReview: clampText(payload.studentSelfReview, 1000),
+      parentFeedbackSummary: clampText(payload.parentFeedbackSummary, 1000),
+      updatedAt: new Date().toISOString(),
+      updatedBy: activeUser?.displayName || 'GVCN',
+    };
+    setTt22Evaluations((prev) => ({ ...prev, [key]: record }));
+    await writeAuditLog({
+      action: 'EVALUATE_TT22',
+      objectType: 'tt22Evaluations',
+      objectId: key,
+      objectLabel: stu ? `${stu.fullName} (${stu.className}) · ${payload.monthKey}` : key,
+      afterSummary: `KQRL Thông tư 22: ${payload.tt22Rating}`,
+      reason: record.teacherComment || 'Đánh giá KQRL theo 5 phẩm chất GDPT 2018 & Thông tư 22/2021',
+    });
+    addToast(
+      'success',
+      `Đã lưu đánh giá KQRL Thông tư 22 cho ${stu?.fullName || 'học sinh'} (tháng ${payload.monthKey}).`,
+    );
+  };
+
   return (
     <AppContext.Provider
       value={{
@@ -1785,6 +1896,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         commitments,
         auditLogs,
         settings,
+        tt22Evaluations,
         visibleStudents,
         visibleClasses,
         visibleViolations,
@@ -1819,6 +1931,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         createNotification,
         markNotificationRead,
         updateSystemSettings,
+        saveTT22Evaluation,
       }}
     >
       {children}

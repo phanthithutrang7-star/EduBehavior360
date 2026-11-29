@@ -308,7 +308,7 @@ export const StudentsPage: React.FC = () => {
                   const m = studentMetricsMap[s.id];
                   const sc = m?.currentScore ?? 100;
                   const delta = m?.scoreDelta ?? 0;
-                  const tier = getScoreTier(sc, settings);
+                  const tier = m?.monthlyRank ?? getScoreTier(sc, settings);
                   const tone =
                     sc >= settings.goodThreshold
                       ? 'success'

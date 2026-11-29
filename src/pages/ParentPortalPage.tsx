@@ -47,7 +47,7 @@ export const ParentPortalPage: React.FC = () => {
   const metrics = studentMetricsMap[child.id];
   const score = metrics?.currentScore ?? 100;
   const deducted = metrics?.deductedThisMonth ?? 0;
-  const tier = getScoreTier(score, settings);
+  const tier = metrics?.monthlyRank ?? getScoreTier(score, settings);
 
   const childViolations = visibleViolations
     .filter((v) => v.studentId === child.id && v.status !== 'CANCELLED')

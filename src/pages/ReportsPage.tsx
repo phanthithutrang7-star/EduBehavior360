@@ -191,7 +191,7 @@ export const ReportsPage: React.FC = () => {
           'Điểm trừ trong kỳ': stuV.reduce((acc, v) => acc + v.pointsDeducted, 0),
           'Điểm văn minh tháng': m?.currentScore ?? 100,
           'Số lượt vi phạm': stuV.length,
-          'Xếp loại': getScoreTier(m?.currentScore ?? 100, settings).label,
+          'Xếp loại': (m?.monthlyRank ?? getScoreTier(m?.currentScore ?? 100, settings)).label,
         };
       }),
       `BaoCaoTheoHocSinh_${currentMonth}.xlsx`,

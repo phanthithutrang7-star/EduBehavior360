@@ -16,11 +16,17 @@ import {
 import { useApp } from '../context/AppContext';
 import {
   LEVEL_DEDUCTION_POINTS,
+  LEVEL_RANGE_LABELS,
   QUICK_LOCATIONS,
+  STUDENT_QUALITIES,
   ViolationLevel,
+  calculateRepeatDeduction,
+  evaluateMonthlyRank,
   renderParentMessageTemplate,
 } from '../types';
 import { Avatar, FieldLabel, inputCls, LevelLabel } from './ui/Primitives';
+
+const QUALITY_LABELS = new Map(STUDENT_QUALITIES.map((q) => [q.key, q.label]));
 
 const STEPS = [
   { id: 1 as const, short: 'Chọn lớp', title: 'Chọn lớp học' },
@@ -138,8 +144,9 @@ export const QuickEntryModal: React.FC = () => {
     if (selectedStudents.length === 1) {
       const stu = selectedStudents[0];
       const nextCount = getMonthlyCodeCount(stu.id, selectedCode.id) + 1;
+      const repeatCalc = calculateRepeatDeduction(deductionValue, nextCount);
       const beforeScore = studentMetricsMap[stu.id]?.currentScore ?? 100;
-      const remaining = Math.max(0, beforeScore - deductionValue);
+      const remaining = Math.max(0, beforeScore - repeatCalc.points);
       setParentMessageDraft(
         renderParentMessageTemplate(settings.notificationTemplate, {
           studentName: stu.fullName,
@@ -147,7 +154,7 @@ export const QuickEntryModal: React.FC = () => {
           violationCode: selectedCode.code,
           violationName: selectedCode.nameVi,
           level: selectedCode.level,
-          points: deductionValue,
+          points: repeatCalc.points,
           repeatCount: nextCount,
           remainingScore: remaining,
           teacherName: activeUser?.displayName || 'Giáo viên',
@@ -156,14 +163,13 @@ export const QuickEntryModal: React.FC = () => {
         }),
       );
     } else {
-      // Multi-student batch template preserves {studentName}, {repeatCount}, {remainingScore} so each parent receives personalized text
+      // Multi-student batch template preserves {studentName}, {points}, {repeatCount}, {remainingScore} so each student gets accurate Mục V repeat deduction
       setParentMessageDraft(
         settings.notificationTemplate
           .replaceAll('{className}', selectedClass?.code || selectedStudents[0].className)
           .replaceAll('{violationCode}', selectedCode.code)
           .replaceAll('{violationName}', selectedCode.nameVi)
           .replaceAll('{level}', String(selectedCode.level))
-          .replaceAll('{points}', String(deductionValue))
           .replaceAll('{teacherName}', activeUser?.displayName || 'Giáo viên')
           .replaceAll('{subject}', teacherSubject)
           .replaceAll('{time}', formattedTime),
@@ -526,27 +532,27 @@ export const QuickEntryModal: React.FC = () => {
           {/* STEP 3: CHỌN MÃ LỖI + MÔ TẢ TÙY CHỌN */}
           {step === 3 && (
             <div className="space-y-3.5 animate-eb-fade">
-              {/* 4-Level Quick Filter showing fixed point deductions */}
+              {/* 4-Level Quick Filter showing QĐ 67 point ranges */}
               <div className="grid grid-cols-5 gap-1.5 bg-white p-1.5 rounded-xl border border-slate-200/90">
                 {(['ALL', 1, 2, 3, 4] as const).map((lv) => (
                   <button
                     key={String(lv)}
                     type="button"
                     onClick={() => setLevelFilter(lv)}
-                    className={`min-h-[40px] rounded-lg text-[11.5px] font-bold transition-all cursor-pointer flex flex-col items-center justify-center leading-tight ${
+                    className={`min-h-[42px] rounded-lg text-[11px] font-bold transition-all cursor-pointer flex flex-col items-center justify-center leading-tight px-1 ${
                       levelFilter === lv
                         ? 'bg-[#172B4D] text-white shadow-xs'
                         : 'text-slate-600 hover:bg-slate-100'
                     }`}
                   >
-                    <span>{lv === 'ALL' ? 'Tất cả' : `Cấp ${lv}`}</span>
+                    <span>{lv === 'ALL' ? 'Tất cả' : `Mức ${lv}`}</span>
                     {lv !== 'ALL' && (
                       <span
-                        className={`text-[10px] tabular-nums ${
+                        className={`text-[9.5px] tabular-nums ${
                           levelFilter === lv ? 'text-blue-200' : 'text-[#EF4444]'
                         }`}
                       >
-                        -{LEVEL_DEDUCTION_POINTS[lv]}đ
+                        {LEVEL_RANGE_LABELS[lv]}
                       </span>
                     )}
                   </button>
@@ -560,7 +566,7 @@ export const QuickEntryModal: React.FC = () => {
                   type="text"
                   value={codeQuery}
                   onChange={(e) => setCodeQuery(e.target.value)}
-                  placeholder="Tìm nhanh mã lỗi hoặc tên lỗi (vd: L1-01, điện thoại, đi muộn)..."
+                  placeholder="Tìm nhanh mã lỗi L01–L34 hoặc từ khóa (vd: L05, điện thoại, đi muộn)..."
                   className="w-full h-11 pl-10 pr-4 rounded-xl bg-white border border-slate-200/95 text-sm text-[#172B4D] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none"
                 />
               </div>
@@ -601,10 +607,14 @@ export const QuickEntryModal: React.FC = () => {
               <div className="space-y-2">
                 {filteredCodes.map((vc) => {
                   const active = selectedCodeId === vc.id;
-                  const pts = vc.points >= 0 ? vc.points : LEVEL_DEDUCTION_POINTS[vc.level];
+                  const basePts = vc.points >= 0 ? vc.points : LEVEL_DEDUCTION_POINTS[vc.level];
                   const firstStudentRepeat =
                     selectedStudents.length === 1
                       ? getMonthlyCodeCount(selectedStudents[0].id, vc.id) + 1
+                      : null;
+                  const singleRepeatCalc =
+                    firstStudentRepeat !== null
+                      ? calculateRepeatDeduction(basePts, firstStudentRepeat)
                       : null;
 
                   return (
@@ -622,19 +632,34 @@ export const QuickEntryModal: React.FC = () => {
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 flex-wrap">
+                        <div className="flex items-center gap-1.5 flex-wrap">
                           <span className="font-mono text-xs font-extrabold text-[#172B4D]">
                             {vc.code}
+                            {vc.requiresOfficialHandling ? '*' : ''}
                           </span>
                           <LevelLabel level={vc.level} />
-                          {firstStudentRepeat && firstStudentRepeat >= 2 && (
-                            <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-amber-50 text-amber-800">
-                              Lần thứ {firstStudentRepeat} trong tháng
+                          {vc.requiresOfficialHandling && (
+                            <span className="text-[10.5px] font-bold px-1.5 py-0.5 rounded bg-red-50 text-[#EF4444]">
+                              QĐ 67 (*)
+                            </span>
+                          )}
+                          {(vc.qualities ?? []).slice(0, 2).map((q) => (
+                            <span
+                              key={q}
+                              className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[#EAF2FF] text-[#1D4ED8]"
+                            >
+                              {QUALITY_LABELS.get(q) || q}
+                            </span>
+                          ))}
+                          {singleRepeatCalc && firstStudentRepeat && firstStudentRepeat >= 2 && (
+                            <span className="text-[10.5px] font-bold px-2 py-0.5 rounded-md bg-amber-50 text-amber-800">
+                              Lần {firstStudentRepeat} ({singleRepeatCalc.multiplier}×)
                             </span>
                           )}
                         </div>
                         <span className="text-xs font-extrabold tabular-nums px-2.5 py-1 rounded-lg bg-red-50 text-[#EF4444] shrink-0">
-                          -{pts} điểm
+                          -{singleRepeatCalc ? singleRepeatCalc.points : basePts}đ
+                          {vc.requiresOfficialHandling ? '*' : ''}
                         </span>
                       </div>
                       <p className="text-sm font-bold text-[#172B4D] mt-1.5 leading-snug">
@@ -690,15 +715,37 @@ export const QuickEntryModal: React.FC = () => {
                 </div>
               )}
 
+              {/* QĐ 67 Official Handling (*) or Repeat >= 4 Warning */}
+              {(selectedCode.requiresOfficialHandling ||
+                selectedStudents.some((s) => getMonthlyCodeCount(s.id, selectedCode.id) + 1 >= 4)) && (
+                <div className="p-4 rounded-2xl bg-red-50 border border-red-200 text-xs text-red-950 space-y-1">
+                  <p className="font-extrabold text-sm text-[#DC2626] flex items-center gap-1.5">
+                    <AlertTriangle className="w-4 h-4 shrink-0" />
+                    Lưu ý xử lý theo Quyết định 67/QĐ-PTFPT
+                  </p>
+                  <p className="leading-relaxed">
+                    {selectedCode.requiresOfficialHandling
+                      ? `Mã ${selectedCode.code} (*) là hành vi nghiêm trọng: điểm trừ chỉ là công cụ ghi nhận nội bộ, không thay thế biện pháp xử lý chính thức theo QĐ 67.`
+                      : 'Có học sinh tái phạm từ lần thứ 4 trở lên cùng mã lỗi trong tháng: GVCN cần phối hợp PHHS và áp dụng biện pháp theo QĐ 67, không chỉ xử lý bằng điểm.'}
+                  </p>
+                </div>
+              )}
+
               {/* Auto-populated Violation Summary */}
               <div className="bg-white border border-slate-200/90 rounded-2xl p-4 sm:p-5 space-y-4">
                 <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-100">
                   <div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
                       <span className="font-mono text-xs font-extrabold text-[#2563EB]">
                         {selectedCode.code}
+                        {selectedCode.requiresOfficialHandling ? '*' : ''}
                       </span>
                       <LevelLabel level={selectedCode.level} />
+                      {selectedCode.level >= 3 && (
+                        <span className="text-[10.5px] font-bold px-2 py-0.5 rounded bg-amber-50 text-amber-800">
+                          Mục VII: Không xếp Xuất sắc tháng này
+                        </span>
+                      )}
                     </div>
                     <p className="text-base font-extrabold text-[#172B4D] mt-1 font-display">
                       {selectedCode.nameVi}
@@ -708,7 +755,7 @@ export const QuickEntryModal: React.FC = () => {
                     )}
                   </div>
                   <div className="text-right shrink-0">
-                    <p className="text-[11px] font-semibold text-slate-400">Trừ tự động</p>
+                    <p className="text-[11px] font-semibold text-slate-400">Cơ bản (1×)</p>
                     <p className="text-2xl font-extrabold text-[#EF4444] tabular-nums font-display">
                       -{deductionValue}đ
                     </p>
@@ -747,16 +794,26 @@ export const QuickEntryModal: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Selected Students with Auto Repeat Count & Remaining Score */}
+                {/* Selected Students with Auto Mục V Repeat Multiplier & Projected 6-Tier Rank */}
                 <div className="space-y-1.5 pt-2 border-t border-slate-100">
                   <p className="text-xs font-bold text-slate-500">
-                    Học sinh áp dụng ({selectedStudents.length} HS) · Tự động đếm số lần lỗi trong tháng
+                    Học sinh áp dụng ({selectedStudents.length} HS) · Tự động tính hệ số tái phạm Mục V
                   </p>
                   <div className="divide-y divide-slate-100 border border-slate-100 rounded-xl px-3">
                     {selectedStudents.map((stu) => {
-                      const before = studentMetricsMap[stu.id]?.currentScore ?? 100;
-                      const after = Math.max(0, before - deductionValue);
+                      const prevMetrics = studentMetricsMap[stu.id];
+                      const before = prevMetrics?.currentScore ?? 100;
                       const countThisMonth = getMonthlyCodeCount(stu.id, selectedCode.id) + 1;
+                      const repeatCalc = calculateRepeatDeduction(deductionValue, countThisMonth);
+                      const after = Math.max(0, before - repeatCalc.points);
+                      const projectedRank = evaluateMonthlyRank(after, {
+                        hasLevel3OrAbove:
+                          Boolean(prevMetrics?.hasLevel3OrAbove) || selectedCode.level >= 3,
+                        hasOfficialHandlingViolation:
+                          Boolean(prevMetrics?.hasOfficialHandlingViolation) ||
+                          Boolean(selectedCode.requiresOfficialHandling),
+                        maxRepeatCount: Math.max(prevMetrics?.maxRepeatCount ?? 0, countThisMonth),
+                      });
                       return (
                         <div
                           key={stu.id}
@@ -771,16 +828,27 @@ export const QuickEntryModal: React.FC = () => {
                               </p>
                               <p
                                 className={`text-[11px] font-semibold ${
-                                  countThisMonth >= 2 ? 'text-amber-700' : 'text-slate-500'
+                                  countThisMonth >= 3
+                                    ? 'text-[#EF4444]'
+                                    : countThisMonth === 2
+                                      ? 'text-amber-700'
+                                      : 'text-slate-500'
                                 }`}
                               >
-                                Lần thứ {countThisMonth} vi phạm mã {selectedCode.code} trong tháng
+                                {repeatCalc.ruleLabel}
                               </p>
                             </div>
                           </div>
-                          <span className="font-bold tabular-nums text-slate-500 shrink-0">
-                            {before}đ → <span className="text-[#EF4444]">{after}đ</span>
-                          </span>
+                          <div className="text-right shrink-0">
+                            <div className="font-bold tabular-nums text-slate-500">
+                              {before}đ{' '}
+                              <span className="text-[#EF4444]">(-{repeatCalc.points}đ)</span> →{' '}
+                              <span className="text-[#172B4D]">{after}đ</span>
+                            </div>
+                            <div className="text-[10.5px] font-bold text-[#2563EB]">
+                              Dự kiến: {projectedRank.label}
+                            </div>
+                          </div>
                         </div>
                       );
                     })}
@@ -824,7 +892,7 @@ export const QuickEntryModal: React.FC = () => {
                     className="mt-0.5"
                   />
                   <span>
-                    Tôi đã kiểm tra đúng học sinh, mã lỗi ({selectedCode.code}, -{deductionValue}đ)
+                    Tôi đã kiểm tra đúng học sinh, mã lỗi ({selectedCode.code}) theo quy định QĐ 67
                     và nội dung thông báo trước khi cập nhật điểm & gửi tới GVCN, Phụ huynh.
                   </span>
                 </label>

@@ -15,7 +15,8 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import {
-  LEVEL_DEDUCTION_POINTS,
+  LEVEL_RANGE_LABELS,
+  MONTHLY_RANK_TIERS,
   PARENT_TEMPLATE_VARIABLES,
   SchoolYear,
   SystemSetting,
@@ -1132,24 +1133,35 @@ export const AdminPage: React.FC<{ section: AdminSection }> = ({ section }) => {
           }}
           className="space-y-5"
         >
-          {/* Fixed Civilization Score Rules */}
+          {/* Fixed Civilization Score Rules (QĐ 67 & Mục II/V) */}
           <Card className="space-y-4">
             <h2 className="text-base font-bold text-[#172B4D]">
-              1. Quy tắc điểm văn minh tháng (Cố định toàn trường)
+              1. Quy tắc điểm & đánh giá hàng tháng (Quyết định 67/QĐ-PTFPT & Thông tư 22)
             </h2>
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
               <div className="p-3 rounded-xl bg-[#EAF2FF] border border-blue-200/70">
                 <p className="text-[11px] font-semibold text-[#1D4ED8]">Điểm khởi đầu tháng</p>
                 <p className="text-xl font-extrabold text-[#172B4D] tabular-nums mt-0.5">100đ</p>
-                <p className="text-[10px] text-slate-500">Không cộng điểm, sàn 0đ</p>
+                <p className="text-[10px] text-slate-500">Trừ theo L01–L34, sàn 0đ</p>
               </div>
               {([1, 2, 3, 4] as const).map((lvl) => (
                 <div key={lvl} className="p-3 rounded-xl bg-slate-50 border border-slate-200/80">
-                  <p className="text-[11px] font-semibold text-slate-500">Lỗi Cấp {lvl}</p>
-                  <p className="text-xl font-extrabold text-[#EF4444] tabular-nums mt-0.5">
-                    -{LEVEL_DEDUCTION_POINTS[lvl]}đ
+                  <p className="text-[11px] font-semibold text-slate-500">Lỗi Mức {lvl}</p>
+                  <p className="text-base font-extrabold text-[#EF4444] tabular-nums mt-1">
+                    {LEVEL_RANGE_LABELS[lvl]}
                   </p>
-                  <p className="text-[10px] text-slate-500">Tự động trừ</p>
+                  <p className="text-[10px] text-slate-500">
+                    {lvl === 4 ? 'Xử lý chính thức QĐ 67' : 'Tái phạm: 1,5× / 2×'}
+                  </p>
+                </div>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 pt-1">
+              {MONTHLY_RANK_TIERS.map((t) => (
+                <div key={t.key} className="p-2 rounded-lg bg-slate-50 border border-slate-100 text-center">
+                  <div className="text-[11px] font-extrabold text-[#172B4D]">{t.label}</div>
+                  <div className="text-[11px] font-bold text-[#2563EB] tabular-nums">{t.rangeLabel}đ</div>
                 </div>
               ))}
             </div>

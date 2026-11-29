@@ -34,7 +34,7 @@ import {
 import { useApp } from '../context/AppContext';
 import {
   EducationLevel,
-  LEVEL_DEDUCTION_POINTS,
+  LEVEL_RANGE_LABELS,
   ViolationLevel,
   ViolationRecord,
   getCurrentMonthKey,
@@ -214,7 +214,7 @@ export const DashboardPage: React.FC = () => {
         'Điểm văn minh tháng hiện tại': m?.currentScore ?? 100,
         'Số lượt vi phạm trong kỳ': stuV.length,
         'Chi tiết mã lỗi': stuV.map((v) => `${v.violationCode} (-${v.pointsDeducted}đ)`).join('; ') || 'Không có',
-        'Trạng thái': getScoreTier(m?.currentScore ?? 100, settings).label,
+        'Trạng thái': (m?.monthlyRank ?? getScoreTier(m?.currentScore ?? 100, settings)).label,
       };
     });
     exportToExcel(
@@ -641,7 +641,7 @@ export const DashboardPage: React.FC = () => {
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {gvcnStudentRows.map(({ student, score, scoreDelta, deducted, violationsMonth, repeatCount }) => {
-                  const tier = getScoreTier(score, settings);
+                  const tier = studentMetricsMap[student.id]?.monthlyRank ?? getScoreTier(score, settings);
                   const barTone =
                     score >= settings.goodThreshold
                       ? 'success'
@@ -1309,7 +1309,7 @@ export const DashboardPage: React.FC = () => {
                 {bghScopedStudents.map((stu) => {
                   const m = studentMetricsMap[stu.id];
                   const sc = m?.currentScore ?? 100;
-                  const tier = getScoreTier(sc, settings);
+                  const tier = m?.monthlyRank ?? getScoreTier(sc, settings);
                   return (
                     <tr
                       key={stu.id}
@@ -1573,7 +1573,7 @@ export const DashboardPage: React.FC = () => {
                             {item.nameVi}
                           </span>
                           <span className="text-[10px] font-bold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded shrink-0">
-                            Cấp {item.level} (-{LEVEL_DEDUCTION_POINTS[item.level]}đ)
+                            Mức {item.level} ({LEVEL_RANGE_LABELS[item.level]})
                           </span>
                         </div>
                         <span className="font-extrabold text-[#172B4D] tabular-nums shrink-0">
@@ -1741,7 +1741,7 @@ export const DashboardPage: React.FC = () => {
             ) : (
               <div className="space-y-2.5">
                 {bghAttentionStudents.map((m) => {
-                  const tier = getScoreTier(m.currentScore, settings);
+                  const tier = m.monthlyRank ?? getScoreTier(m.currentScore, settings);
                   return (
                     <button
                       key={m.student.id}
