@@ -7,9 +7,11 @@ import {
   MONTHLY_RANK_TIERS,
   STUDENT_QUALITIES,
   StudentQuality,
+  VIOLATION_GROUP_META,
   ViolationCode,
   ViolationLevel,
   calculateRepeatDeduction,
+  formatViolationPointsRange,
 } from '../types';
 import {
   Button,
@@ -56,7 +58,8 @@ export const ViolationCodesPage: React.FC = () => {
           c.code.toLowerCase().includes(q) ||
           c.nameVi.toLowerCase().includes(q) ||
           c.nameEn.toLowerCase().includes(q) ||
-          c.groupName.toLowerCase().includes(q),
+          c.groupName.toLowerCase().includes(q) ||
+          (c.sourceRef || '').toLowerCase().includes(q),
       );
   }, [violationCodes, search, levelFilter, groupFilter, qualityFilter, officialOnly]);
 
@@ -64,13 +67,16 @@ export const ViolationCodesPage: React.FC = () => {
     setForm({
       code: '',
       level: 1,
-      groupCode: 'M1',
-      groupName: groups[0] || 'Mức độ 1 – Vi phạm nhẹ',
+      groupCode: 'NHOM_1',
+      groupName: VIOLATION_GROUP_META[1].name,
       nameVi: '',
       nameEn: '',
       description: '',
       example: '',
       points: LEVEL_DEDUCTION_POINTS[1],
+      minPoints: LEVEL_DEDUCTION_POINTS[1],
+      maxPoints: LEVEL_DEDUCTION_POINTS[1],
+      sourceRef: '',
       requiresOfficialHandling: false,
       qualities: ['TRACH_NHIEM'],
       guidance: '',
@@ -100,21 +106,33 @@ export const ViolationCodesPage: React.FC = () => {
     e.preventDefault();
     if (!form.code?.trim() || !form.nameVi?.trim()) return;
     const lvl = (Number(form.level) as ViolationLevel) || 1;
+    const basePts =
+      form.points === undefined || Number.isNaN(Number(form.points)) || Number(form.points) < 0
+        ? LEVEL_DEDUCTION_POINTS[lvl]
+        : Number(form.points);
+    const minPts =
+      form.minPoints !== undefined && !Number.isNaN(Number(form.minPoints))
+        ? Math.min(basePts, Math.abs(Number(form.minPoints)))
+        : basePts;
+    const maxPts =
+      form.maxPoints !== undefined && !Number.isNaN(Number(form.maxPoints))
+        ? Math.max(basePts, Math.abs(Number(form.maxPoints)))
+        : basePts;
     await saveViolationCode({
       id: form.id,
-      code: form.code.trim(),
+      code: form.code.trim().toUpperCase(),
       level: lvl,
-      groupCode: form.groupCode || `M${lvl}`,
-      groupName: form.groupName || `Mức độ ${lvl}`,
+      groupCode: form.groupCode || `NHOM_${lvl}`,
+      groupName: form.groupName || VIOLATION_GROUP_META[lvl].name,
       nameVi: form.nameVi.trim(),
       nameEn: form.nameEn?.trim() || '',
       description: form.description?.trim() || '',
       example: form.example?.trim() || '',
-      points:
-        form.points === undefined || Number.isNaN(Number(form.points)) || Number(form.points) < 0
-          ? LEVEL_DEDUCTION_POINTS[lvl]
-          : Number(form.points),
-      requiresOfficialHandling: Boolean(form.requiresOfficialHandling),
+      points: basePts,
+      minPoints: minPts,
+      maxPoints: maxPts,
+      sourceRef: form.sourceRef?.trim() || '',
+      requiresOfficialHandling: Boolean(form.requiresOfficialHandling) || lvl === 4,
       qualities: form.qualities && form.qualities.length > 0 ? form.qualities : ['TRACH_NHIEM'],
       guidance: form.guidance?.trim() || '',
       notifyParent: Boolean(form.notifyParent),
@@ -133,20 +151,23 @@ export const ViolationCodesPage: React.FC = () => {
         const base = c.points >= 0 ? c.points : LEVEL_DEDUCTION_POINTS[c.level];
         return {
           'Mã lỗi': c.code,
-          'Mức độ': `Mức ${c.level}`,
-          'Nhóm hành vi': c.groupName,
-          'Hành vi vi phạm (QĐ 67)': c.nameVi,
-          'Điểm trừ lần 1 (1×)': -base,
-          'Điểm trừ lần 2 (1,5×)': -calculateRepeatDeduction(base, 2).points,
-          'Điểm trừ lần 3+ (2×)': -calculateRepeatDeduction(base, 3).points,
-          'Xử lý chính thức QĐ 67 (*)': c.requiresOfficialHandling ? 'Có (*)' : 'Không',
+          'Nhóm vi phạm': `Nhóm ${c.level}`,
+          'Phân nhóm': c.groupName,
+          'Hành vi vi phạm (Tiếng Việt)': c.nameVi,
+          'Violation (English)': c.nameEn || '',
+          'Khung điểm trừ (Lần 1)': formatViolationPointsRange(c),
+          'Điểm mặc định (1×)': -base,
+          'Điểm tái phạm lần 2 (1,5×)': -calculateRepeatDeduction(base, 2).points,
+          'Điểm tái phạm lần 3+ (2×)': -calculateRepeatDeduction(base, 3).points,
+          'Mã nguồn đối chiếu': c.sourceRef || '',
+          'Quy trình xử lý QĐ 67 (*)': c.requiresOfficialHandling ? 'Có (*)' : 'Không',
           'Phẩm chất GDPT 2018': (c.qualities ?? []).map((q) => QUALITY_LABEL_MAP.get(q) || q).join(', '),
           'Hướng xử lý': c.guidance,
           'Trạng thái': c.status,
         };
       }),
-      'danh-muc-34-ma-loi-QD67.xlsx',
-      'MaLoiQD67',
+      'danh-muc-ma-loi-van-minh-VM01-VM47.xlsx',
+      'MaLoiVanMinh',
     );
   };
 
@@ -157,26 +178,46 @@ export const ViolationCodesPage: React.FC = () => {
     const mapped: Omit<ViolationCode, 'id'>[] = raw
       .map((r) => {
         const code = String(r['Mã'] || r['Mã lỗi'] || r['Code'] || r['code'] || '').trim();
-        const levelNum = Math.min(4, Math.max(1, Number(r['Cấp độ'] || r['Mức độ'] || r['Level'] || r['level'] || 1))) as ViolationLevel;
-        const nameVi = String(r['Tên tiếng Việt'] || r['Hành vi vi phạm (QĐ 67)'] || r['Nội dung'] || r['nameVi'] || '').trim();
-        const nameEn = String(r['Tên tiếng Anh'] || r['English'] || r['nameEn'] || '').trim();
-        const groupName = String(r['Nhóm hành vi'] || r['Nhóm'] || r['groupName'] || `Mức độ ${levelNum}`).trim();
-        const rawPoints = r['Điểm trừ'] ?? r['Điểm trừ lần 1 (1×)'] ?? r['Points'] ?? r['points'];
+        const rawLvl = String(r['Nhóm vi phạm'] || r['Cấp độ'] || r['Mức độ'] || r['Level'] || r['level'] || '1');
+        const extractedLvl = Number(rawLvl.replace(/[^\d]/g, '') || 1);
+        const levelNum = Math.min(4, Math.max(1, extractedLvl)) as ViolationLevel;
+        const nameVi = String(
+          r['Hành vi vi phạm (Tiếng Việt)'] ||
+            r['Tên tiếng Việt'] ||
+            r['Hành vi vi phạm (QĐ 67)'] ||
+            r['Nội dung'] ||
+            r['nameVi'] ||
+            '',
+        ).trim();
+        const nameEn = String(
+          r['Violation (English)'] || r['Tên tiếng Anh'] || r['English'] || r['nameEn'] || '',
+        ).trim();
+        const groupName = String(
+          r['Phân nhóm'] || r['Nhóm hành vi'] || r['Nhóm'] || r['groupName'] || VIOLATION_GROUP_META[levelNum].name,
+        ).trim();
+        const rawPoints = r['Điểm mặc định (1×)'] ?? r['Điểm trừ'] ?? r['Điểm trừ lần 1 (1×)'] ?? r['Points'] ?? r['points'];
         const parsedPoints =
           rawPoints !== '' && rawPoints !== undefined && rawPoints !== null && !Number.isNaN(Number(rawPoints))
             ? Math.abs(Number(rawPoints))
             : LEVEL_DEDUCTION_POINTS[levelNum];
-        const officialRaw = String(r['Xử lý chính thức QĐ 67 (*)'] || '').toLowerCase();
+        const rangeStr = String(r['Khung điểm trừ (Lần 1)'] || '');
+        const rangeNums = rangeStr.match(/\d+/g)?.map(Number) || [];
+        const minPoints = rangeNums.length >= 2 ? Math.min(rangeNums[0], rangeNums[1]) : parsedPoints;
+        const maxPoints = rangeNums.length >= 2 ? Math.max(rangeNums[0], rangeNums[1]) : parsedPoints;
+        const officialRaw = String(r['Quy trình xử lý QĐ 67 (*)'] || r['Xử lý chính thức QĐ 67 (*)'] || '').toLowerCase();
         return {
           code,
           level: levelNum,
-          groupCode: `M${levelNum}`,
+          groupCode: `NHOM_${levelNum}`,
           groupName,
           nameVi,
           nameEn,
           description: String(r['Mô tả'] || r['description'] || '').trim(),
           example: String(r['Ví dụ'] || r['example'] || '').trim(),
           points: parsedPoints,
+          minPoints,
+          maxPoints,
+          sourceRef: String(r['Mã nguồn đối chiếu'] || r['sourceRef'] || '').trim(),
           requiresOfficialHandling: officialRaw.includes('có') || officialRaw.includes('*') || levelNum === 4,
           qualities: ['TRACH_NHIEM'] as StudentQuality[],
           guidance: String(r['Hướng xử lý'] || r['guidance'] || 'Trao đổi nhắc nhở học sinh và phối hợp phụ huynh.').trim(),
@@ -196,10 +237,10 @@ export const ViolationCodesPage: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-extrabold text-[#172B4D] tracking-tight">
-            Danh mục 34 mã lỗi vi phạm (Quyết định 67/QĐ-PTFPT)
+            Danh mục mã lỗi văn minh học sinh (Bản hợp nhất Việt – Anh)
           </h1>
           <p className="text-sm text-slate-500 mt-0.5">
-            Chuẩn hóa từ L01 đến L34 theo 4 mức độ ({LEVEL_RANGE_LABELS[1]}, {LEVEL_RANGE_LABELS[2]}, {LEVEL_RANGE_LABELS[3]}, {LEVEL_RANGE_LABELS[4]}) · Gắn 5 phẩm chất GDPT 2018 & Thông tư 22.
+            {violationCodes.length} mã lỗi chuẩn hóa VM01–VM47 theo 4 nhóm ({LEVEL_RANGE_LABELS[1]}, {LEVEL_RANGE_LABELS[2]}, {LEVEL_RANGE_LABELS[3]}, {LEVEL_RANGE_LABELS[4]}) · Quỹ khởi đầu 100đ/tháng, sàn 0đ.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -222,21 +263,21 @@ export const ViolationCodesPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Regulation Summary Strip: Mục V Repeat Rules + Mục II 6-Tier Scale */}
+      {/* Regulation Summary Strip: Mục V Repeat Rules + Mục VI 4-Tier Monitoring Thresholds */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
         <Card padding="sm" className="xl:col-span-5 bg-[#F8FBFF] border-blue-100">
           <div className="flex items-start gap-2.5">
             <AlertTriangle className="w-4 h-4 text-[#2563EB] shrink-0 mt-0.5" />
             <div className="space-y-1.5 text-xs">
-              <p className="font-bold text-[#172B4D]">Quy tắc nhân điểm tái phạm trong tháng (Mục V)</p>
+              <p className="font-bold text-[#172B4D]">Quy tắc trừ điểm khi tái phạm trong tháng (Mục V)</p>
               <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-slate-600">
                 <span>• <strong>Lần 1:</strong> 1× điểm trừ cơ bản</span>
                 <span>• <strong>Lần 2 cùng lỗi:</strong> 1,5× (làm tròn lên)</span>
                 <span>• <strong>Lần 3 cùng lỗi:</strong> 2× điểm trừ cơ bản</span>
-                <span>• <strong>Từ lần 4+:</strong> 2× + PHHS & xử lý QĐ 67</span>
+                <span>• <strong>Từ lần 4+:</strong> 2× + GVCN & PHHS xử lý</span>
               </div>
               <p className="text-[11px] text-amber-800 font-medium pt-0.5">
-                (*) Hành vi có dấu sao: điểm trừ chỉ để ghi nhận nội bộ, không thay thế biện pháp xử lý chính thức theo QĐ 67.
+                (*) Nhóm 4 (VM41–VM47): Điểm văn minh chỉ là công cụ theo dõi nội bộ, không thay thế quy trình xử lý chính thức theo QĐ 67/QĐ-PTFPT.
               </p>
             </div>
           </div>
@@ -246,14 +287,14 @@ export const ViolationCodesPage: React.FC = () => {
           <div className="flex items-center gap-2 mb-2">
             <Info className="w-4 h-4 text-[#2563EB]" />
             <p className="text-xs font-bold text-[#172B4D]">
-              Thang xếp loại hàng tháng 6 mức (Mục II) & Giới hạn Mục VII
+              Ngưỡng theo dõi và hỗ trợ điểm văn minh trong tháng (Mục VI · 4 mức)
             </p>
           </div>
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
             {MONTHLY_RANK_TIERS.map((tier) => (
               <div
                 key={tier.key}
-                className="rounded-lg border border-slate-100 bg-slate-50/70 px-2.5 py-1.5 text-center"
+                className="rounded-lg border border-slate-100 bg-slate-50/70 px-2.5 py-2 text-center"
               >
                 <div
                   className={`text-[11px] font-extrabold ${
@@ -275,7 +316,7 @@ export const ViolationCodesPage: React.FC = () => {
             ))}
           </div>
           <p className="text-[11px] text-slate-500 mt-2">
-            Mục VII: Có vi phạm Mức độ 3–4 trong tháng <strong>không xếp loại Xuất sắc</strong>; tái phạm nhiều lần hoặc hành vi (*) xem xét giới hạn xếp loại dù tổng điểm cao.
+            Lưu ý: Các ngưỡng trên là <strong>mức cảnh báo và can thiệp</strong> trong hệ thống quản lý điểm văn minh, <strong>không phải xếp loại rèn luyện</strong>.
           </p>
         </Card>
       </div>
@@ -289,16 +330,16 @@ export const ViolationCodesPage: React.FC = () => {
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Tìm mã L01–L34 hoặc nội dung hành vi..."
+              placeholder="Tìm mã VM01–VM47, tiếng Việt hoặc tiếng Anh..."
               className={`${inputCls} pl-9`}
             />
           </div>
           <select value={levelFilter} onChange={(e) => setLevelFilter(e.target.value)} className={inputCls}>
-            <option value="ALL">Tất cả 4 mức độ</option>
-            <option value="1">Mức 1 · Nhẹ ({LEVEL_RANGE_LABELS[1]})</option>
-            <option value="2">Mức 2 · Trung bình ({LEVEL_RANGE_LABELS[2]})</option>
-            <option value="3">Mức 3 · Nặng ({LEVEL_RANGE_LABELS[3]})</option>
-            <option value="4">Mức 4 · Rất nghiêm trọng ({LEVEL_RANGE_LABELS[4]})</option>
+            <option value="ALL">Tất cả 4 nhóm vi phạm</option>
+            <option value="1">Nhóm 1 · Thông thường ({LEVEL_RANGE_LABELS[1]})</option>
+            <option value="2">Nhóm 2 · Cần can thiệp ({LEVEL_RANGE_LABELS[2]})</option>
+            <option value="3">Nhóm 3 · Nghiêm trọng ({LEVEL_RANGE_LABELS[3]})</option>
+            <option value="4">Nhóm 4 · Đặc biệt nghiêm trọng ({LEVEL_RANGE_LABELS[4]})</option>
           </select>
           <select
             value={qualityFilter}
@@ -313,7 +354,7 @@ export const ViolationCodesPage: React.FC = () => {
             ))}
           </select>
           <select value={groupFilter} onChange={(e) => setGroupFilter(e.target.value)} className={inputCls}>
-            <option value="ALL">Tất cả nhóm mức</option>
+            <option value="ALL">Tất cả phân nhóm</option>
             {groups.map((g) => (
               <option key={g} value={g}>
                 {g}
@@ -326,7 +367,7 @@ export const ViolationCodesPage: React.FC = () => {
               checked={officialOnly}
               onChange={(e) => setOfficialOnly(e.target.checked)}
             />
-            Chỉ lỗi (*) QĐ 67
+            Chỉ lỗi Nhóm 4 (QĐ 67)
           </label>
         </div>
       </Card>
@@ -341,10 +382,10 @@ export const ViolationCodesPage: React.FC = () => {
               <thead>
                 <tr className="border-b border-slate-100 text-[11px] font-semibold text-slate-500 bg-slate-50/70">
                   <th className="py-3 px-4">Mã</th>
-                  <th className="py-3 px-4">Mức độ</th>
-                  <th className="py-3 px-4">Hành vi vi phạm (QĐ 67) & Phẩm chất</th>
+                  <th className="py-3 px-4">Nhóm vi phạm</th>
+                  <th className="py-3 px-4">Hành vi vi phạm (Việt – Anh) & Đối chiếu</th>
                   <th className="py-3 px-4 text-right">Điểm trừ (L1 / L2 / L3+)</th>
-                  <th className="py-3 px-4">Xử lý QĐ 67</th>
+                  <th className="py-3 px-4">Quy trình xử lý</th>
                   <th className="py-3 px-4 text-right">Thao tác</th>
                 </tr>
               </thead>
@@ -358,7 +399,7 @@ export const ViolationCodesPage: React.FC = () => {
                       <td className="py-3 px-4 font-mono text-xs font-extrabold text-[#172B4D] whitespace-nowrap">
                         {vc.code}
                         {vc.requiresOfficialHandling && (
-                          <span className="ml-1 text-[#EF4444]" title="Cần xử lý chính thức theo QĐ 67">
+                          <span className="ml-1 text-[#EF4444]" title="Nhóm 4: Xử lý theo QĐ 67/QĐ-PTFPT">
                             *
                           </span>
                         )}
@@ -368,6 +409,9 @@ export const ViolationCodesPage: React.FC = () => {
                       </td>
                       <td className="py-3 px-4 max-w-lg">
                         <div className="font-semibold text-[#172B4D] leading-snug">{vc.nameVi}</div>
+                        {vc.nameEn && (
+                          <div className="text-xs text-slate-500 italic mt-0.5 leading-snug">{vc.nameEn}</div>
+                        )}
                         <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
                           {(vc.qualities ?? []).map((q) => (
                             <span
@@ -377,24 +421,29 @@ export const ViolationCodesPage: React.FC = () => {
                               {QUALITY_LABEL_MAP.get(q) || q}
                             </span>
                           ))}
+                          {vc.sourceRef && (
+                            <span className="inline-flex px-2 py-0.5 rounded bg-slate-100 text-slate-500 text-[10px] font-mono">
+                              {vc.sourceRef}
+                            </span>
+                          )}
                         </div>
                       </td>
                       <td className="py-3 px-4 text-right whitespace-nowrap tabular-nums">
                         <div className="font-extrabold text-[#EF4444]">
-                          -{basePts}đ{vc.requiresOfficialHandling ? '*' : ''}
+                          {formatViolationPointsRange(vc)}{vc.requiresOfficialHandling ? '*' : ''}
                         </div>
                         <div className="text-[11px] text-slate-500 mt-0.5">
-                          L2: -{l2Pts}đ · L3+: -{l3Pts}đ
+                          Mặc định -{basePts}đ · L2: -{l2Pts}đ · L3+: -{l3Pts}đ
                         </div>
                       </td>
                       <td className="py-3 px-4 text-xs whitespace-nowrap">
                         {vc.requiresOfficialHandling ? (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-red-50 text-[#EF4444] font-bold">
                             <ShieldAlert className="w-3 h-3" />
-                            Xử lý chính thức (*)
+                            Xử lý QĐ 67 (*)
                           </span>
                         ) : (
-                          <span className="text-slate-500 font-medium">Ghi nhận & nhắc nhở</span>
+                          <span className="text-slate-500 font-medium">Ghi nhận & phối hợp</span>
                         )}
                       </td>
                       <td className="py-3 px-4 text-right whitespace-nowrap space-x-2.5 text-xs">
@@ -440,7 +489,7 @@ export const ViolationCodesPage: React.FC = () => {
               <div className="flex items-center justify-between">
                 <LevelLabel level={selectedCode.level} />
                 <span className="font-extrabold tabular-nums text-[#EF4444] text-base">
-                  -{base}đ cơ bản{selectedCode.requiresOfficialHandling ? '*' : ''}
+                  {formatViolationPointsRange(selectedCode)}{selectedCode.requiresOfficialHandling ? '*' : ''}
                 </span>
               </div>
 
@@ -448,21 +497,33 @@ export const ViolationCodesPage: React.FC = () => {
                 <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-900 space-y-1">
                   <p className="font-bold flex items-center gap-1.5">
                     <ShieldAlert className="w-4 h-4 text-[#EF4444]" />
-                    Hành vi nghiêm trọng (*) theo Quyết định 67/QĐ-PTFPT
+                    Vi phạm đặc biệt nghiêm trọng (Nhóm 4 · QĐ 67/QĐ-PTFPT)
                   </p>
                   <p className="leading-relaxed">
-                    Điểm trừ chỉ là công cụ ghi nhận nội bộ, không thay thế biện pháp xử lý chính thức theo Quyết định 67. Cần báo cáo BGH và phối hợp gia đình.
+                    Điểm văn minh chỉ là công cụ theo dõi nội bộ, không thay thế quy trình xử lý chính thức theo Quyết định 67/QĐ-PTFPT. Cần báo cáo BGH và phối hợp gia đình.
                   </p>
                 </div>
               )}
 
               <div>
-                <p className="text-xs text-slate-500">Nội dung hành vi vi phạm</p>
+                <p className="text-xs text-slate-500">Nội dung hành vi (Tiếng Việt)</p>
                 <p className="font-bold text-[#172B4D] mt-0.5">{selectedCode.nameVi}</p>
+                {selectedCode.nameEn && (
+                  <p className="text-xs text-slate-500 italic mt-1">{selectedCode.nameEn}</p>
+                )}
               </div>
 
+              {selectedCode.sourceRef && (
+                <div>
+                  <p className="text-xs text-slate-500">Mã nguồn đối chiếu (Bản hợp nhất)</p>
+                  <p className="font-mono text-xs text-slate-700 mt-0.5">{selectedCode.sourceRef}</p>
+                </div>
+              )}
+
               <div>
-                <p className="text-xs text-slate-500">Bậc trừ điểm tái phạm trong tháng (Mục V)</p>
+                <p className="text-xs text-slate-500">
+                  Bậc trừ điểm tái phạm trong tháng (Mục V · tính theo mặc định -{base}đ)
+                </p>
                 <div className="grid grid-cols-3 gap-2 mt-1.5 text-center text-xs">
                   <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
                     <p className="text-slate-500">Lần 1 (1×)</p>
@@ -530,32 +591,41 @@ export const ViolationCodesPage: React.FC = () => {
                 disabled={Boolean(form.id)}
                 value={form.code || ''}
                 onChange={(e) => setForm((p) => ({ ...p, code: e.target.value }))}
-                placeholder="VD: L35"
+                placeholder="VD: VM48"
                 className={`${inputCls} font-mono ${form.id ? 'bg-slate-50' : ''}`}
               />
             </div>
-            <div>
-              <FieldLabel required>Mức độ (1–4)</FieldLabel>
+            <div className="sm:col-span-2">
+              <FieldLabel required>Nhóm vi phạm (1–4)</FieldLabel>
               <select
                 value={form.level || 1}
                 onChange={(e) => {
                   const lvl = Number(e.target.value) as ViolationLevel;
+                  const def = LEVEL_DEDUCTION_POINTS[lvl];
                   setForm((p) => ({
                     ...p,
                     level: lvl,
-                    points: LEVEL_DEDUCTION_POINTS[lvl],
+                    groupCode: `NHOM_${lvl}`,
+                    groupName: VIOLATION_GROUP_META[lvl].name,
+                    points: def,
+                    minPoints: lvl === 3 ? 10 : lvl === 4 ? 20 : def,
+                    maxPoints: lvl === 3 ? 20 : lvl === 4 ? 50 : def,
+                    requiresOfficialHandling: lvl === 4 ? true : p.requiresOfficialHandling,
                   }));
                 }}
                 className={inputCls}
               >
-                <option value={1}>Mức 1 · Nhẹ ({LEVEL_RANGE_LABELS[1]})</option>
-                <option value={2}>Mức 2 · Trung bình ({LEVEL_RANGE_LABELS[2]})</option>
-                <option value={3}>Mức 3 · Nặng ({LEVEL_RANGE_LABELS[3]})</option>
-                <option value={4}>Mức 4 · Rất nghiêm trọng ({LEVEL_RANGE_LABELS[4]})</option>
+                <option value={1}>Nhóm 1 · Vi phạm thông thường ({LEVEL_RANGE_LABELS[1]})</option>
+                <option value={2}>Nhóm 2 · Vi phạm cần can thiệp ({LEVEL_RANGE_LABELS[2]})</option>
+                <option value={3}>Nhóm 3 · Vi phạm nghiêm trọng ({LEVEL_RANGE_LABELS[3]})</option>
+                <option value={4}>Nhóm 4 · Vi phạm đặc biệt nghiêm trọng ({LEVEL_RANGE_LABELS[4]})</option>
               </select>
             </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
-              <FieldLabel required>Điểm trừ cơ bản (Lần 1)</FieldLabel>
+              <FieldLabel required>Điểm trừ mặc định (Lần 1)</FieldLabel>
               <input
                 type="number"
                 min={0}
@@ -565,11 +635,33 @@ export const ViolationCodesPage: React.FC = () => {
                 className={inputCls}
               />
             </div>
+            <div>
+              <FieldLabel>Khung tối thiểu</FieldLabel>
+              <input
+                type="number"
+                min={0}
+                max={100}
+                value={form.minPoints ?? form.points ?? LEVEL_DEDUCTION_POINTS[(form.level as ViolationLevel) || 1]}
+                onChange={(e) => setForm((p) => ({ ...p, minPoints: Math.abs(Number(e.target.value)) }))}
+                className={inputCls}
+              />
+            </div>
+            <div>
+              <FieldLabel>Khung tối đa</FieldLabel>
+              <input
+                type="number"
+                min={0}
+                max={100}
+                value={form.maxPoints ?? form.points ?? LEVEL_DEDUCTION_POINTS[(form.level as ViolationLevel) || 1]}
+                onChange={(e) => setForm((p) => ({ ...p, maxPoints: Math.abs(Number(e.target.value)) }))}
+                className={inputCls}
+              />
+            </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <FieldLabel required>Nhóm mức hành vi</FieldLabel>
+              <FieldLabel required>Phân nhóm hành vi</FieldLabel>
               <input
                 type="text"
                 required
@@ -579,27 +671,50 @@ export const ViolationCodesPage: React.FC = () => {
               />
             </div>
             <div>
-              <FieldLabel>Trạng thái</FieldLabel>
-              <select
-                value={form.status || 'ACTIVE'}
-                onChange={(e) => setForm((p) => ({ ...p, status: e.target.value as ViolationCode['status'] }))}
+              <FieldLabel>Mã nguồn đối chiếu</FieldLabel>
+              <input
+                type="text"
+                value={form.sourceRef || ''}
+                onChange={(e) => setForm((p) => ({ ...p, sourceRef: e.target.value }))}
+                placeholder="VD: Excel: L10; Word cũ: L01"
                 className={inputCls}
-              >
-                <option value="ACTIVE">Đang áp dụng</option>
-                <option value="DISABLED">Tạm ngưng</option>
-              </select>
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <FieldLabel required>Tên hành vi vi phạm (Tiếng Việt)</FieldLabel>
+              <input
+                type="text"
+                required
+                value={form.nameVi || ''}
+                onChange={(e) => setForm((p) => ({ ...p, nameVi: e.target.value }))}
+                className={inputCls}
+              />
+            </div>
+            <div>
+              <FieldLabel>Violation name (English)</FieldLabel>
+              <input
+                type="text"
+                value={form.nameEn || ''}
+                onChange={(e) => setForm((p) => ({ ...p, nameEn: e.target.value }))}
+                placeholder="English equivalent..."
+                className={inputCls}
+              />
             </div>
           </div>
 
           <div>
-            <FieldLabel required>Tên hành vi vi phạm (Tiếng Việt)</FieldLabel>
-            <input
-              type="text"
-              required
-              value={form.nameVi || ''}
-              onChange={(e) => setForm((p) => ({ ...p, nameVi: e.target.value }))}
+            <FieldLabel>Trạng thái</FieldLabel>
+            <select
+              value={form.status || 'ACTIVE'}
+              onChange={(e) => setForm((p) => ({ ...p, status: e.target.value as ViolationCode['status'] }))}
               className={inputCls}
-            />
+            >
+              <option value="ACTIVE">Đang áp dụng</option>
+              <option value="DISABLED">Tạm ngưng</option>
+            </select>
           </div>
 
           <div>
@@ -674,7 +789,7 @@ export const ViolationCodesPage: React.FC = () => {
           setImportRows([]);
         }}
         title="Nhập danh mục mã lỗi từ tệp Excel"
-        subtitle="Hỗ trợ nhập hàng loạt cột Mã lỗi, Mức độ, Hành vi vi phạm, Điểm trừ."
+        subtitle="Hỗ trợ nhập hàng loạt cột Mã lỗi, Nhóm vi phạm, Hành vi vi phạm (Việt – Anh), Khung điểm trừ."
         maxWidth="max-w-3xl"
       >
         <div className="space-y-4">
@@ -690,7 +805,7 @@ export const ViolationCodesPage: React.FC = () => {
                 <thead>
                   <tr className="border-b border-slate-100 bg-slate-50 text-slate-500">
                     <th className="p-2.5">Mã</th>
-                    <th className="p-2.5">Mức</th>
+                    <th className="p-2.5">Nhóm</th>
                     <th className="p-2.5">Hành vi vi phạm</th>
                     <th className="p-2.5">Điểm trừ</th>
                   </tr>
@@ -702,7 +817,7 @@ export const ViolationCodesPage: React.FC = () => {
                         {r.code}
                         {r.requiresOfficialHandling ? '*' : ''}
                       </td>
-                      <td className="p-2.5">Mức {r.level}</td>
+                      <td className="p-2.5">Nhóm {r.level}</td>
                       <td className="p-2.5">{r.nameVi}</td>
                       <td className="p-2.5">-{r.points}đ</td>
                     </tr>

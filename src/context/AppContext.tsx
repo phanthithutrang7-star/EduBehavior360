@@ -175,6 +175,7 @@ interface AppContextValue {
   createViolationRecords: (payload: {
     studentIds: string[];
     violationCodeId: string;
+    customBasePoints?: number;
     occurredAt: string;
     location: string;
     description?: string;
@@ -845,15 +846,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
 
       const reasons: string[] = [];
-      if (currentScore < settings.warningThreshold) {
-        reasons.push(`Điểm (${currentScore}) thuộc mức ${monthlyRank.label}`);
-      } else if (currentScore < settings.adjustThreshold) {
-        reasons.push(`Điểm (${currentScore}) cần nhắc nhở`);
+      if (currentScore < 70) {
+        reasons.push(`Điểm (${currentScore}) thuộc mức Theo dõi đặc biệt`);
+      } else if (currentScore < 80) {
+        reasons.push(`Điểm (${currentScore}) thuộc mức Cảnh báo, phối hợp`);
+      } else if (currentScore < 90) {
+        reasons.push(`Điểm (${currentScore}) cần nhắc nhở, cải thiện`);
       }
-      if (hasOfficialHandlingViolation) reasons.push('Có hành vi nghiêm trọng (*) theo QĐ 67');
-      if (maxRepeatCount >= 4) reasons.push(`Tái phạm ${maxRepeatCount} lần cùng lỗi (xử lý QĐ 67)`);
+      if (hasOfficialHandlingViolation) reasons.push('Có hành vi Nhóm 4 đặc biệt nghiêm trọng (xử lý theo QĐ 67)');
+      if (maxRepeatCount >= 4) reasons.push(`Tái phạm ${maxRepeatCount} lần cùng lỗi (phối hợp PHHS & xử lý)`);
       else if (repeatCountMonth > 0) reasons.push(`Tái phạm ${repeatCountMonth} lượt trong tháng`);
-      if (hasLevel3OrAbove) reasons.push('Có vi phạm Mức độ 3–4');
+      if (hasLevel3OrAbove && !hasOfficialHandlingViolation) reasons.push('Có vi phạm Nhóm 3 nghiêm trọng');
 
       map[stu.id] = {
         student: stu,
@@ -1035,7 +1038,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       teachers.find((t) => t.userId === reporterId)?.subject ||
       'Giáo dục';
     const monthKey = payload.occurredAt.slice(0, 7) || currentMonthKey;
-    const basePoints = vc.points >= 0 ? vc.points : LEVEL_DEDUCTION_POINTS[vc.level];
+    const defaultBase = vc.points >= 0 ? vc.points : LEVEL_DEDUCTION_POINTS[vc.level];
+    const minBase = vc.minPoints ?? defaultBase;
+    const maxBase = vc.maxPoints ?? defaultBase;
+    const basePoints =
+      typeof payload.customBasePoints === 'number' && !Number.isNaN(payload.customBasePoints)
+        ? Math.max(minBase, Math.min(maxBase, Math.round(payload.customBasePoints)))
+        : defaultBase;
 
     let created = 0;
     let skippedDuplicates = 0;
@@ -1165,9 +1174,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           {
             at: new Date().toISOString(),
             actor: `${reporterName} (${reporterSubject})`,
-            label: 'Ghi nhận vi phạm & trừ điểm theo QĐ 67',
-            detail: `${vc.code} · Mức ${vc.level} (-${points}đ, ${repeatCalc.ruleLabel})${
-              vc.requiresOfficialHandling ? ' · Hành vi (*) cần xử lý theo QĐ 67' : ''
+            label: 'Ghi nhận vi phạm & trừ điểm văn minh',
+            detail: `${vc.code} · Nhóm ${vc.level} (-${points}đ, ${repeatCalc.ruleLabel})${
+              vc.requiresOfficialHandling ? ' · Nhóm 4: xử lý chính thức theo QĐ 67/QĐ-PTFPT' : ''
             }`,
           },
         ],
@@ -1180,33 +1189,33 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const { id: _id, timeline: _tl, ...fsPayload } = newRecord;
       await persistDoc('violationRecords', id, fsPayload as unknown as Record<string, unknown>, true);
 
-      // Alert generation check (including Mục V escalation & QĐ 67 official handling *)
+      // Alert generation check (including Mục V escalation, Nhóm 3–4, and 90/80/70 thresholds)
       if (
         isRepeat ||
         vc.level >= 3 ||
         vc.requiresOfficialHandling ||
         repeatCalc.requiresParentEscalation ||
-        projectedScore < settings.adjustThreshold
+        projectedScore < 80
       ) {
         const alertId = makeId('al');
         const severity: AlertItem['severity'] =
-          projectedScore < settings.warningThreshold ||
+          projectedScore < 70 ||
           vc.level === 4 ||
           vc.requiresOfficialHandling ||
           repeatCount >= 4
             ? 'CRITICAL'
-            : vc.level === 3 || repeatCount === 3
+            : vc.level === 3 || repeatCount === 3 || projectedScore < 80
               ? 'HIGH'
               : 'WARNING';
         const reasonText = vc.requiresOfficialHandling
-          ? `Hành vi nghiêm trọng (*) theo QĐ 67: ${vc.code} – ${vc.nameVi} (-${points}đ). Điểm trừ chỉ là công cụ nội bộ, cần áp dụng biện pháp xử lý chính thức theo QĐ 67.`
+          ? `Hành vi Nhóm 4 đặc biệt nghiêm trọng (${vc.code} – ${vc.nameVi}, -${points}đ). Điểm văn minh chỉ là công cụ theo dõi nội bộ, cần báo ngay BGH và xử lý theo QĐ 67/QĐ-PTFPT.`
           : repeatCount >= 4
-            ? `Tái phạm mã ${vc.code} lần thứ ${repeatCount} trong tháng (-${points}đ, 2×). GVCN cần phối hợp PHHS và xem xét biện pháp theo QĐ 67 (điểm còn ${projectedScore}/100).`
+            ? `Tái phạm mã ${vc.code} lần thứ ${repeatCount} trong tháng (-${points}đ, 2×). GVCN phối hợp phụ huynh và xem xét biện pháp giáo dục/xử lý; không chỉ xử lý bằng điểm (điểm còn ${projectedScore}/100).`
             : isRepeat
               ? `Tái phạm mã ${vc.code} lần thứ ${repeatCount} trong tháng (${repeatCalc.multiplier}× → -${points}đ, điểm còn ${projectedScore}/100).`
               : vc.level >= 3
-                ? `Vi phạm Mức độ ${vc.level} (${vc.code}, -${points}đ; không xếp Xuất sắc tháng này theo Mục VII). Điểm còn ${projectedScore}/100.`
-                : `Điểm hàng tháng giảm xuống ${projectedScore}/100 điểm.`;
+                ? `Vi phạm Nhóm ${vc.level} (${vc.code}, -${points}đ). Điểm văn minh còn ${projectedScore}/100; cần xác minh, báo GVCN/BGH và phối hợp phụ huynh.`
+                : `Điểm văn minh giảm xuống ${projectedScore}/100 (${projectedScore < 70 ? 'Theo dõi đặc biệt' : 'Cảnh báo, phối hợp'}).`;
         const newAlert: AlertItem = {
           id: alertId,
           studentId: stu.id,
@@ -1216,17 +1225,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           homeroomTeacherId: stu.homeroomTeacherId,
           parentUserId: stu.parentUserId,
           type: vc.requiresOfficialHandling
-            ? `Hành vi (*) QĐ 67 · ${vc.code}`
+            ? `Nhóm 4 – Đặc biệt nghiêm trọng · ${vc.code}`
             : isRepeat
               ? `Tái phạm mã ${vc.code} (lần ${repeatCount})`
               : vc.level >= 3
-                ? `Vi phạm Mức ${vc.level}`
-                : 'Điểm tháng giảm',
+                ? `Vi phạm Nhóm ${vc.level} · ${vc.code}`
+                : projectedScore < 70
+                  ? 'Theo dõi đặc biệt (< 70đ)'
+                  : 'Cảnh báo, phối hợp (70–79đ)',
           severity,
           reason: reasonText,
           suggestedAction:
             vc.requiresOfficialHandling || repeatCount >= 4
-              ? `${vc.guidance || 'GVCN phối hợp PHHS và BGH áp dụng biện pháp chính thức theo Quyết định 67/QĐ-PTFPT.'}`
+              ? `${vc.guidance || 'GVCN phối hợp phụ huynh và BGH áp dụng biện pháp giáo dục/xử lý theo QĐ 67/QĐ-PTFPT.'}`
               : vc.guidance || 'GVCN trao đổi nhắc nhở học sinh và phối hợp phụ huynh.',
           assigneeName: stu.homeroomTeacherName || 'GVCN',
           status: 'OPEN',
@@ -1248,8 +1259,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         studentId: stu.id,
         studentName: stu.fullName,
         classId: stu.classId,
-        title: `Ghi nhận lỗi ${vc.code}${vc.requiresOfficialHandling ? '*' : ''} (-${points}đ) — ${stu.fullName} (${stu.className})`,
-        body: `${reporterName} (Môn ${reporterSubject}) đã ghi nhận lỗi ${vc.code} – ${vc.nameVi} (Mức ${vc.level}, lần ${repeatCount} trong tháng, ${repeatCalc.ruleLabel}). Điểm tháng hiện tại của em là ${projectedScore}/100.`,
+        title: `Ghi nhận lỗi ${vc.code}${vc.requiresOfficialHandling ? ' (Nhóm 4)' : ''} (-${points}đ) — ${stu.fullName} (${stu.className})`,
+        body: `${reporterName} (Môn ${reporterSubject}) đã ghi nhận lỗi ${vc.code} – ${vc.nameVi} (Nhóm ${vc.level}, lần ${repeatCount} trong tháng, ${repeatCalc.ruleLabel}). Điểm văn minh hiện tại của em là ${projectedScore}/100.`,
         coordinationNote: payload.description ? `Mô tả thêm: ${payload.description}` : vc.guidance,
         status: 'SENT',
         isDemo: !canPersistToFirestore,
@@ -1270,7 +1281,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           studentId: stu.id,
           studentName: stu.fullName,
           classId: stu.classId,
-          title: `Thông báo đánh giá rèn luyện — ${stu.fullName} (${stu.className})`,
+          title: `Thông báo vi phạm văn minh — ${stu.fullName} (${stu.className})`,
           body: parentMsgFinal,
           coordinationNote: vc.guidance,
           status: 'SENT',
@@ -1288,9 +1299,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         objectType: 'violationRecords',
         objectId: id,
         objectLabel: `${recordCode} (${stu.fullName} · ${stu.className})`,
-        beforeSummary: `Điểm tháng: ${beforeScore}/100`,
-        afterSummary: `${vc.code} · Mức ${vc.level} · -${points}đ (${repeatCalc.multiplier}×) · Còn ${projectedScore}/100 · Lần ${repeatCount}/tháng`,
-        reason: payload.description || 'Ghi nhận vi phạm theo QĐ 67 & thông báo GVCN + Phụ huynh',
+        beforeSummary: `Điểm văn minh: ${beforeScore}/100`,
+        afterSummary: `${vc.code} · Nhóm ${vc.level} · -${points}đ (${repeatCalc.multiplier}×) · Còn ${projectedScore}/100 · Lần ${repeatCount}/tháng`,
+        reason: payload.description || 'Ghi nhận vi phạm văn minh & thông báo GVCN + Phụ huynh',
       });
 
       created += 1;

@@ -186,15 +186,15 @@ export const ScoresPage: React.FC = () => {
         'Số lượt vi phạm': r.violations,
         'Lượt tái phạm': r.repeats,
         'Biến động vs tháng trước': r.delta,
-        'Xếp loại tháng (6 mức)': r.monthlyRank.label,
-        'Ghi chú giới hạn (Mục VII)': r.monthlyRank.capReason || '—',
+        'Ngưỡng theo dõi (4 mức)': r.monthlyRank.label,
+        'Lưu ý xử lý / phối hợp': r.monthlyRank.capReason || '—',
         'KQRL Thông tư 22': r.tt22 ? TT22_MAP.get(r.tt22.tt22Rating)?.label || r.tt22.tt22Rating : 'Chưa đánh giá',
         'Nhận xét GVCN': r.tt22?.teacherComment || '—',
       })),
-      `DanhGiaHocSinh_QD67_TT22_${currentMonth}.xlsx`,
-      'DanhGiaThang',
+      `DiemVanMinh_VM_TT22_${currentMonth}.xlsx`,
+      'DiemVanMinhThang',
     );
-    addToast('success', 'Đã xuất bảng đánh giá & xếp loại tháng ra file Excel.');
+    addToast('success', 'Đã xuất bảng điểm văn minh & ngưỡng theo dõi tháng ra file Excel.');
   };
 
   return (
@@ -202,10 +202,10 @@ export const ScoresPage: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-extrabold text-[#172B4D]">
-            Điểm & Đánh giá học sinh hàng tháng ({currentMonth})
+            Điểm văn minh & Theo dõi học sinh hàng tháng ({currentMonth})
           </h1>
           <p className="text-sm text-slate-500 mt-0.5">
-            Quỹ khởi đầu 100đ/tháng · Trừ theo 34 mã lỗi QĐ 67 ({LEVEL_RANGE_LABELS[1]} đến {LEVEL_RANGE_LABELS[4]}) & nhân hệ số tái phạm Mục V · Xếp loại 6 mức & đánh giá KQRL Thông tư 22.
+            Quỹ khởi đầu 100đ/tháng · Trừ theo 43 mã lỗi hợp nhất VM01–VM47 ({LEVEL_RANGE_LABELS[1]} đến {LEVEL_RANGE_LABELS[4]}) & nhân hệ số tái phạm Mục V · Ngưỡng theo dõi 4 mức (Mục VI).
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -222,41 +222,46 @@ export const ScoresPage: React.FC = () => {
         </div>
       </div>
 
-      {/* 6-Tier Monthly Rating Interactive Filter Cards (Mục II) */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
-        {MONTHLY_RANK_TIERS.map((tier) => {
-          const count = baseRows.filter((r) => r.monthlyRank.key === tier.key).length;
-          const active = rankFilter === tier.key;
-          const colorCls =
-            tier.tone === 'success'
-              ? 'text-[#16A34A]'
-              : tier.tone === 'info'
-                ? 'text-[#2563EB]'
-                : tier.tone === 'warning'
-                  ? 'text-[#D97706]'
-                  : 'text-[#EF4444]';
-          return (
-            <button
-              key={tier.key}
-              type="button"
-              onClick={() => setRankFilter(active ? 'ALL' : tier.key)}
-              className={`text-left p-3 rounded-2xl border transition-all cursor-pointer ${
-                active
-                  ? 'bg-[#EAF2FF] border-[#2563EB] ring-1 ring-[#2563EB]/30'
-                  : 'bg-white border-slate-200/80 hover:border-slate-300'
-              }`}
-            >
-              <div className="flex items-center justify-between gap-1">
-                <span className={`text-xs font-extrabold truncate ${colorCls}`}>{tier.label}</span>
-                <span className="text-[10.5px] font-bold text-slate-400 tabular-nums shrink-0">
-                  {tier.rangeLabel}
-                </span>
-              </div>
-              <p className="text-xl font-extrabold text-[#172B4D] tabular-nums mt-1">{count} HS</p>
-              <p className="text-[10px] text-slate-500 line-clamp-1 mt-0.5">{tier.guidance}</p>
-            </button>
-          );
-        })}
+      {/* 4-Tier Internal Monitoring & Support Thresholds (Mục VI) */}
+      <div className="space-y-2">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          {MONTHLY_RANK_TIERS.map((tier) => {
+            const count = baseRows.filter((r) => r.monthlyRank.key === tier.key).length;
+            const active = rankFilter === tier.key;
+            const colorCls =
+              tier.tone === 'success'
+                ? 'text-[#16A34A]'
+                : tier.tone === 'info'
+                  ? 'text-[#2563EB]'
+                  : tier.tone === 'warning'
+                    ? 'text-[#D97706]'
+                    : 'text-[#EF4444]';
+            return (
+              <button
+                key={tier.key}
+                type="button"
+                onClick={() => setRankFilter(active ? 'ALL' : tier.key)}
+                className={`text-left p-3.5 rounded-2xl border transition-all cursor-pointer ${
+                  active
+                    ? 'bg-[#EAF2FF] border-[#2563EB] ring-1 ring-[#2563EB]/30'
+                    : 'bg-white border-slate-200/80 hover:border-slate-300'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className={`text-xs font-extrabold truncate ${colorCls}`}>{tier.label}</span>
+                  <span className="text-[11px] font-bold text-slate-400 tabular-nums shrink-0">
+                    {tier.rangeLabel}đ
+                  </span>
+                </div>
+                <p className="text-xl font-extrabold text-[#172B4D] tabular-nums mt-1">{count} HS</p>
+                <p className="text-[11px] text-slate-500 line-clamp-1 mt-0.5">{tier.guidance}</p>
+              </button>
+            );
+          })}
+        </div>
+        <p className="text-[11px] text-slate-500 px-1">
+          Lưu ý (Mục VI): Các ngưỡng trên là <strong>mức cảnh báo và can thiệp</strong> trong hệ thống quản lý điểm văn minh, <strong>không phải xếp loại rèn luyện</strong>.
+        </p>
       </div>
 
       {/* Filters */}
@@ -334,7 +339,7 @@ export const ScoresPage: React.FC = () => {
                 <th className="py-3 px-4 text-center">Tổng trừ</th>
                 <th className="py-3 px-4 min-w-[165px]">Điểm tháng</th>
                 <th className="py-3 px-4 text-center">Biến động</th>
-                <th className="py-3 px-4">Xếp loại tháng (6 mức)</th>
+                <th className="py-3 px-4">Mức theo dõi văn minh</th>
                 <th className="py-3 px-4">KQRL Thông tư 22</th>
               </tr>
             </thead>
@@ -419,7 +424,7 @@ export const ScoresPage: React.FC = () => {
                             className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-red-50 text-[#DC2626] text-[10px] font-bold"
                           >
                             <AlertTriangle className="w-3 h-3" />
-                            Mục VII
+                            Lưu ý
                           </span>
                         )}
                       </div>
@@ -474,7 +479,7 @@ export const ScoresPage: React.FC = () => {
         title={evalStudent ? `Đánh giá KQRL Thông tư 22 — ${evalStudent.fullName}` : ''}
         subtitle={
           evalStudent
-            ? `Lớp ${evalStudent.className} · Điểm tháng ${currentMonth}: ${evalMetrics?.currentScore ?? 100}/100 (${evalMetrics?.monthlyRank.label || 'Xuất sắc'})`
+            ? `Lớp ${evalStudent.className} · Điểm tháng ${currentMonth}: ${evalMetrics?.currentScore ?? 100}/100 (${evalMetrics?.monthlyRank.label || 'Duy trì, phát huy'})`
             : ''
         }
         maxWidth="max-w-2xl"
@@ -497,8 +502,8 @@ export const ScoresPage: React.FC = () => {
             className="space-y-4"
           >
             <div className="p-3 rounded-xl bg-[#F8FBFF] border border-blue-200/80 text-xs text-slate-700 leading-relaxed">
-              <strong className="text-[#172B4D]">Nguyên tắc Thông tư 22/2021/TT-BGDĐT (Mục VIII):</strong>{' '}
-              Không quy đổi cơ học điểm trừ hàng tháng sang Kết quả rèn luyện. Giáo viên căn cứ minh chứng vi phạm theo 5 phẩm chất GDPT 2018, quá trình tiến bộ và phối hợp gia đình để đánh giá mức <strong>Tốt / Khá / Đạt / Chưa đạt</strong>.
+              <strong className="text-[#172B4D]">Nguyên tắc Thông tư 22/2021/TT-BGDĐT:</strong>{' '}
+              Không quy đổi cơ học điểm văn minh hàng tháng sang Kết quả rèn luyện. Giáo viên căn cứ minh chứng theo 5 phẩm chất GDPT 2018, quá trình tiến bộ và phối hợp gia đình để đánh giá mức <strong>Tốt / Khá / Đạt / Chưa đạt</strong>.
             </div>
 
             {evalMetrics?.monthlyRank.capReason && (

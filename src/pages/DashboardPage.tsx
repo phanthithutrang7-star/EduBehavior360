@@ -1573,7 +1573,7 @@ export const DashboardPage: React.FC = () => {
                             {item.nameVi}
                           </span>
                           <span className="text-[10px] font-bold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded shrink-0">
-                            Mức {item.level} ({LEVEL_RANGE_LABELS[item.level]})
+                            Nhóm {item.level} ({LEVEL_RANGE_LABELS[item.level]})
                           </span>
                         </div>
                         <span className="font-extrabold text-[#172B4D] tabular-nums shrink-0">

@@ -22,6 +22,7 @@ import {
   ViolationLevel,
   calculateRepeatDeduction,
   evaluateMonthlyRank,
+  formatViolationPointsRange,
   renderParentMessageTemplate,
 } from '../types';
 import { Avatar, FieldLabel, inputCls, LevelLabel } from './ui/Primitives';
@@ -66,6 +67,7 @@ export const QuickEntryModal: React.FC = () => {
   const [levelFilter, setLevelFilter] = useState<ViolationLevel | 'ALL'>('ALL');
   const [codeQuery, setCodeQuery] = useState('');
   const [selectedCodeId, setSelectedCodeId] = useState<string>('');
+  const [customBasePoints, setCustomBasePoints] = useState<number | null>(null);
   const [occurredAt, setOccurredAt] = useState<string>(getLocalNowInput);
   const [location, setLocation] = useState('Lớp học');
   const [description, setDescription] = useState('');
@@ -114,11 +116,40 @@ export const QuickEntryModal: React.FC = () => {
     [visibleStudents, selectedStudentIds],
   );
 
-  const deductionValue = selectedCode
+  const defaultBasePoints = selectedCode
     ? selectedCode.points >= 0
       ? selectedCode.points
       : LEVEL_DEDUCTION_POINTS[selectedCode.level]
     : 0;
+  const baseMinPoints = selectedCode ? (selectedCode.minPoints ?? defaultBasePoints) : 0;
+  const baseMaxPoints = selectedCode ? (selectedCode.maxPoints ?? defaultBasePoints) : 0;
+  const isRangedCode = Boolean(selectedCode && baseMinPoints < baseMaxPoints);
+
+  const deductionValue = selectedCode
+    ? Math.max(
+        baseMinPoints,
+        Math.min(
+          baseMaxPoints,
+          customBasePoints !== null && !Number.isNaN(customBasePoints)
+            ? Math.round(customBasePoints)
+            : defaultBasePoints,
+        ),
+      )
+    : 0;
+
+  const rangeQuickPicks = useMemo(() => {
+    if (!isRangedCode) return [];
+    const span = baseMaxPoints - baseMinPoints;
+    if (span <= 4) {
+      return Array.from({ length: span + 1 }, (_, i) => baseMinPoints + i);
+    }
+    if (baseMinPoints === 10 && baseMaxPoints === 15) return [10, 12, 15];
+    if (baseMinPoints === 10 && baseMaxPoints === 20) return [10, 15, 20];
+    if (baseMinPoints === 15 && baseMaxPoints === 20) return [15, 18, 20];
+    if (baseMinPoints === 20 && baseMaxPoints === 50) return [20, 30, 40, 50];
+    const mid = Math.round((baseMinPoints + baseMaxPoints) / 2);
+    return Array.from(new Set([baseMinPoints, mid, baseMaxPoints]));
+  }, [isRangedCode, baseMinPoints, baseMaxPoints]);
 
   // Duplicate warning check for Step 4
   const duplicateWarnings = useMemo(() => {
@@ -197,6 +228,7 @@ export const QuickEntryModal: React.FC = () => {
     setLevelFilter('ALL');
     setCodeQuery('');
     setSelectedCodeId('');
+    setCustomBasePoints(null);
     setOccurredAt(getLocalNowInput());
     setLocation('Lớp học');
     setDescription('');
@@ -234,6 +266,8 @@ export const QuickEntryModal: React.FC = () => {
           !q ||
           c.code.toLowerCase().includes(q) ||
           c.nameVi.toLowerCase().includes(q) ||
+          c.nameEn.toLowerCase().includes(q) ||
+          (c.sourceRef || '').toLowerCase().includes(q) ||
           c.groupName.toLowerCase().includes(q),
       );
   }, [violationCodes, levelFilter, codeQuery]);
@@ -254,6 +288,7 @@ export const QuickEntryModal: React.FC = () => {
       await createViolationRecords({
         studentIds: selectedStudentIds,
         violationCodeId: selectedCode.id,
+        customBasePoints: deductionValue,
         occurredAt: new Date(occurredAt).toISOString(),
         location,
         description: description.trim() || selectedCode.nameVi,
@@ -532,7 +567,7 @@ export const QuickEntryModal: React.FC = () => {
           {/* STEP 3: CHỌN MÃ LỖI + MÔ TẢ TÙY CHỌN */}
           {step === 3 && (
             <div className="space-y-3.5 animate-eb-fade">
-              {/* 4-Level Quick Filter showing QĐ 67 point ranges */}
+              {/* 4-Group Quick Filter showing unified point ranges */}
               <div className="grid grid-cols-5 gap-1.5 bg-white p-1.5 rounded-xl border border-slate-200/90">
                 {(['ALL', 1, 2, 3, 4] as const).map((lv) => (
                   <button
@@ -545,7 +580,7 @@ export const QuickEntryModal: React.FC = () => {
                         : 'text-slate-600 hover:bg-slate-100'
                     }`}
                   >
-                    <span>{lv === 'ALL' ? 'Tất cả' : `Mức ${lv}`}</span>
+                    <span>{lv === 'ALL' ? 'Tất cả' : `Nhóm ${lv}`}</span>
                     {lv !== 'ALL' && (
                       <span
                         className={`text-[9.5px] tabular-nums ${
@@ -566,7 +601,7 @@ export const QuickEntryModal: React.FC = () => {
                   type="text"
                   value={codeQuery}
                   onChange={(e) => setCodeQuery(e.target.value)}
-                  placeholder="Tìm nhanh mã lỗi L01–L34 hoặc từ khóa (vd: L05, điện thoại, đi muộn)..."
+                  placeholder="Tìm nhanh mã lỗi VM01–VM47, tiếng Anh hoặc từ khóa (vd: VM19, điện thoại, đi muộn)..."
                   className="w-full h-11 pl-10 pr-4 rounded-xl bg-white border border-slate-200/95 text-sm text-[#172B4D] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none"
                 />
               </div>
@@ -608,6 +643,7 @@ export const QuickEntryModal: React.FC = () => {
                 {filteredCodes.map((vc) => {
                   const active = selectedCodeId === vc.id;
                   const basePts = vc.points >= 0 ? vc.points : LEVEL_DEDUCTION_POINTS[vc.level];
+                  const hasRange = (vc.minPoints ?? basePts) < (vc.maxPoints ?? basePts);
                   const firstStudentRepeat =
                     selectedStudents.length === 1
                       ? getMonthlyCodeCount(selectedStudents[0].id, vc.id) + 1
@@ -623,6 +659,7 @@ export const QuickEntryModal: React.FC = () => {
                       type="button"
                       onClick={() => {
                         setSelectedCodeId(vc.id);
+                        setCustomBasePoints(basePts);
                         setStep(4);
                       }}
                       className={`w-full text-left p-3.5 rounded-2xl border transition-all active:scale-[0.99] cursor-pointer ${
@@ -635,12 +672,11 @@ export const QuickEntryModal: React.FC = () => {
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <span className="font-mono text-xs font-extrabold text-[#172B4D]">
                             {vc.code}
-                            {vc.requiresOfficialHandling ? '*' : ''}
                           </span>
                           <LevelLabel level={vc.level} />
                           {vc.requiresOfficialHandling && (
                             <span className="text-[10.5px] font-bold px-1.5 py-0.5 rounded bg-red-50 text-[#EF4444]">
-                              QĐ 67 (*)
+                              Xử lý QĐ 67
                             </span>
                           )}
                           {(vc.qualities ?? []).slice(0, 2).map((q) => (
@@ -658,13 +694,19 @@ export const QuickEntryModal: React.FC = () => {
                           )}
                         </div>
                         <span className="text-xs font-extrabold tabular-nums px-2.5 py-1 rounded-lg bg-red-50 text-[#EF4444] shrink-0">
-                          -{singleRepeatCalc ? singleRepeatCalc.points : basePts}đ
-                          {vc.requiresOfficialHandling ? '*' : ''}
+                          {hasRange
+                            ? formatViolationPointsRange(vc)
+                            : `-${singleRepeatCalc ? singleRepeatCalc.points : basePts}đ`}
                         </span>
                       </div>
                       <p className="text-sm font-bold text-[#172B4D] mt-1.5 leading-snug">
                         {vc.nameVi}
                       </p>
+                      {vc.nameEn && (
+                        <p className="text-[11.5px] text-slate-500 mt-0.5 leading-snug italic">
+                          {vc.nameEn}
+                        </p>
+                      )}
                     </button>
                   );
                 })}
@@ -715,18 +757,18 @@ export const QuickEntryModal: React.FC = () => {
                 </div>
               )}
 
-              {/* QĐ 67 Official Handling (*) or Repeat >= 4 Warning */}
+              {/* Nhóm 4 Official Handling or Repeat >= 4 Warning */}
               {(selectedCode.requiresOfficialHandling ||
                 selectedStudents.some((s) => getMonthlyCodeCount(s.id, selectedCode.id) + 1 >= 4)) && (
                 <div className="p-4 rounded-2xl bg-red-50 border border-red-200 text-xs text-red-950 space-y-1">
                   <p className="font-extrabold text-sm text-[#DC2626] flex items-center gap-1.5">
                     <AlertTriangle className="w-4 h-4 shrink-0" />
-                    Lưu ý xử lý theo Quyết định 67/QĐ-PTFPT
+                    Lưu ý phối hợp & xử lý theo quy định Nhà trường
                   </p>
                   <p className="leading-relaxed">
                     {selectedCode.requiresOfficialHandling
-                      ? `Mã ${selectedCode.code} (*) là hành vi nghiêm trọng: điểm trừ chỉ là công cụ ghi nhận nội bộ, không thay thế biện pháp xử lý chính thức theo QĐ 67.`
-                      : 'Có học sinh tái phạm từ lần thứ 4 trở lên cùng mã lỗi trong tháng: GVCN cần phối hợp PHHS và áp dụng biện pháp theo QĐ 67, không chỉ xử lý bằng điểm.'}
+                      ? `Mã ${selectedCode.code} thuộc Nhóm 4 (Vi phạm đặc biệt nghiêm trọng): điểm văn minh chỉ là công cụ theo dõi nội bộ, không thay thế quy trình xử lý chính thức theo QĐ 67/QĐ-PTFPT. Cần báo cáo ngay BGH.`
+                      : 'Có học sinh tái phạm từ lần thứ 4 trở lên cùng mã lỗi trong tháng: GVCN phối hợp phụ huynh, xem xét biện pháp giáo dục/xử lý; không chỉ xử lý bằng điểm.'}
                   </p>
                 </div>
               )}
@@ -738,29 +780,79 @@ export const QuickEntryModal: React.FC = () => {
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="font-mono text-xs font-extrabold text-[#2563EB]">
                         {selectedCode.code}
-                        {selectedCode.requiresOfficialHandling ? '*' : ''}
                       </span>
                       <LevelLabel level={selectedCode.level} />
-                      {selectedCode.level >= 3 && (
+                      {selectedCode.level === 3 && (
                         <span className="text-[10.5px] font-bold px-2 py-0.5 rounded bg-amber-50 text-amber-800">
-                          Mục VII: Không xếp Xuất sắc tháng này
+                          Nhóm 3 · Báo GVCN/BGH & phối hợp PHHS
+                        </span>
+                      )}
+                      {selectedCode.level === 4 && (
+                        <span className="text-[10.5px] font-bold px-2 py-0.5 rounded bg-red-50 text-[#EF4444]">
+                          Nhóm 4 · Báo ngay BGH & xử lý theo QĐ 67
                         </span>
                       )}
                     </div>
                     <p className="text-base font-extrabold text-[#172B4D] mt-1 font-display">
                       {selectedCode.nameVi}
                     </p>
+                    {selectedCode.nameEn && (
+                      <p className="text-xs text-slate-500 italic mt-0.5">{selectedCode.nameEn}</p>
+                    )}
                     {description.trim() && (
                       <p className="text-xs text-slate-600 mt-1">Mô tả thêm: {description.trim()}</p>
                     )}
                   </div>
                   <div className="text-right shrink-0">
-                    <p className="text-[11px] font-semibold text-slate-400">Cơ bản (1×)</p>
+                    <p className="text-[11px] font-semibold text-slate-400">
+                      Cơ bản (1×){isRangedCode ? ` · Khung ${baseMinPoints}–${baseMaxPoints}đ` : ''}
+                    </p>
                     <p className="text-2xl font-extrabold text-[#EF4444] tabular-nums font-display">
                       -{deductionValue}đ
                     </p>
                   </div>
                 </div>
+
+                {/* Ranged Deduction Picker for VM25 (5–8đ), VM31 (10–15đ), VM32–VM40 (10–20đ / 15–20đ), VM41–VM47 (20–50đ) */}
+                {isRangedCode && (
+                  <div className="p-3.5 rounded-xl bg-[#F8FBFF] border border-blue-100 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-[#172B4D]">
+                        Chọn điểm trừ cơ bản trong khung quy định ({baseMinPoints}–{baseMaxPoints} điểm/lần):
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="number"
+                          min={baseMinPoints}
+                          max={baseMaxPoints}
+                          value={deductionValue}
+                          onChange={(e) => {
+                            const val = Number(e.target.value);
+                            if (!Number.isNaN(val)) setCustomBasePoints(val);
+                          }}
+                          className="w-20 h-8 px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-extrabold text-[#172B4D] text-center tabular-nums"
+                        />
+                        <span className="text-xs font-semibold text-slate-500">điểm</span>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {rangeQuickPicks.map((pts) => (
+                        <button
+                          key={pts}
+                          type="button"
+                          onClick={() => setCustomBasePoints(pts)}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-extrabold tabular-nums transition-all cursor-pointer ${
+                            deductionValue === pts
+                              ? 'bg-[#2563EB] text-white shadow-xs'
+                              : 'bg-white border border-slate-200 text-[#172B4D] hover:border-[#2563EB]'
+                          }`}
+                        >
+                          -{pts}đ
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
                 {/* Auto-filled Teacher, Subject, Time */}
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
@@ -846,7 +938,7 @@ export const QuickEntryModal: React.FC = () => {
                               <span className="text-[#172B4D]">{after}đ</span>
                             </div>
                             <div className="text-[10.5px] font-bold text-[#2563EB]">
-                              Dự kiến: {projectedRank.label}
+                              Mức theo dõi: {projectedRank.label}
                             </div>
                           </div>
                         </div>
@@ -892,8 +984,8 @@ export const QuickEntryModal: React.FC = () => {
                     className="mt-0.5"
                   />
                   <span>
-                    Tôi đã kiểm tra đúng học sinh, mã lỗi ({selectedCode.code}) theo quy định QĐ 67
-                    và nội dung thông báo trước khi cập nhật điểm & gửi tới GVCN, Phụ huynh.
+                    Tôi đã kiểm tra đúng học sinh, mã lỗi ({selectedCode.code}), mức điểm trừ cơ bản (-{deductionValue}đ)
+                    và nội dung thông báo trước khi cập nhật điểm văn minh & gửi tới GVCN, Phụ huynh.
                   </span>
                 </label>
               </div>

@@ -115,10 +115,10 @@ export const StatCard: React.FC<{
 
 export const LevelLabel: React.FC<{ level: ViolationLevel }> = ({ level }) => {
   const styles: Record<ViolationLevel, { text: string; label: string }> = {
-    1: { text: 'text-slate-700 bg-slate-100/90 border border-slate-200/70', label: 'Cấp 1 · Nhẹ' },
-    2: { text: 'text-[#1D4ED8] bg-[#EAF2FF] border border-blue-200/60', label: 'Cấp 2 · Trung bình' },
-    3: { text: 'text-amber-800 bg-amber-50 border border-amber-200/70', label: 'Cấp 3 · Nặng' },
-    4: { text: 'text-red-700 bg-red-50 border border-red-200/70', label: 'Cấp 4 · Nghiêm trọng' },
+    1: { text: 'text-slate-700 bg-slate-100/90 border border-slate-200/70', label: 'Nhóm 1 · Thông thường' },
+    2: { text: 'text-[#1D4ED8] bg-[#EAF2FF] border border-blue-200/60', label: 'Nhóm 2 · Cần can thiệp' },
+    3: { text: 'text-amber-800 bg-amber-50 border border-amber-200/70', label: 'Nhóm 3 · Nghiêm trọng' },
+    4: { text: 'text-red-700 bg-red-50 border border-red-200/70', label: 'Nhóm 4 · Đặc biệt nghiêm trọng' },
   };
   return (
     <span

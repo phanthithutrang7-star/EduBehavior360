@@ -2,7 +2,7 @@ import 'dotenv/config';
 import path from 'path';
 import express from 'express';
 import { fileURLToPath } from 'url';
-import { apiApp } from './server/app';
+import { apiApp } from './api/index';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);

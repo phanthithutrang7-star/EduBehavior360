@@ -647,30 +647,30 @@ export const StudentProfilePage: React.FC = () => {
         </div>
       )}
 
-      {/* TAB: EVALUATION (6-TIER MONTHLY RANK + 5 GDPT 2018 QUALITIES + TT22 KQRL) */}
+      {/* TAB: EVALUATION (4-TIER MONITORING THRESHOLDS + 5 GDPT 2018 QUALITIES + TT22 KQRL) */}
       {tab === 'evaluation' && (
         <div className="space-y-5">
-          {/* Card 1: 6-Tier Monthly Rating Scale (Mục II & Mục VII) */}
+          {/* Card 1: 4-Tier Internal Monitoring & Support Thresholds (Mục VI) */}
           <Card className="space-y-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="text-base font-bold text-[#172B4D]">
-                  1. Xếp loại học sinh hàng tháng (Thang 6 mức — Mục II & Mục VII)
+                  1. Ngưỡng theo dõi và hỗ trợ điểm văn minh trong tháng (Mục VI · 4 mức)
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Điểm hiện tại: <strong className="text-[#172B4D]">{score}/100đ</strong> · Xếp loại áp dụng:{' '}
+                  Điểm hiện tại: <strong className="text-[#172B4D]">{score}/100đ</strong> · Mức theo dõi hiện tại:{' '}
                   <strong className="text-[#2563EB]">{tier.label}</strong>
                 </p>
               </div>
               {tier.isCapped && (
                 <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-xs font-bold text-amber-800">
                   <AlertTriangle className="w-3.5 h-3.5" />
-                  Đang áp dụng giới hạn xếp loại Mục VII
+                  Cần phối hợp / xử lý theo QĐ 67
                 </span>
               )}
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
               {MONTHLY_RANK_TIERS.map((t) => {
                 const isCurrent = tier.key === t.key;
                 return (
@@ -687,11 +687,15 @@ export const StudentProfilePage: React.FC = () => {
                       {isCurrent && <CheckCircle2 className="w-3.5 h-3.5 text-[#2563EB] shrink-0" />}
                     </div>
                     <p className="text-xs font-bold text-[#2563EB] tabular-nums mt-0.5">{t.rangeLabel}đ</p>
-                    <p className="text-[10.5px] text-slate-500 mt-1 leading-snug">{t.guidance}</p>
+                    <p className="text-[11px] text-slate-500 mt-1 leading-snug">{t.guidance}</p>
                   </div>
                 );
               })}
             </div>
+
+            <p className="text-[11px] text-slate-500">
+              Lưu ý: Các ngưỡng trên là <strong>mức cảnh báo và can thiệp</strong> trong hệ thống quản lý điểm văn minh, <strong>không phải xếp loại rèn luyện</strong>.
+            </p>
 
             {tier.capReason && (
               <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-start gap-2">
@@ -948,11 +952,11 @@ export const StudentProfilePage: React.FC = () => {
                 onChange={(e) => setLevelFilter(e.target.value)}
                 className={inputCls}
               >
-                <option value="ALL">Tất cả 4 mức độ</option>
-                <option value="1">Mức 1 ({LEVEL_RANGE_LABELS[1]})</option>
-                <option value="2">Mức 2 ({LEVEL_RANGE_LABELS[2]})</option>
-                <option value="3">Mức 3 ({LEVEL_RANGE_LABELS[3]})</option>
-                <option value="4">Mức 4 ({LEVEL_RANGE_LABELS[4]})</option>
+                <option value="ALL">Tất cả 4 nhóm vi phạm</option>
+                <option value="1">Nhóm 1 ({LEVEL_RANGE_LABELS[1]})</option>
+                <option value="2">Nhóm 2 ({LEVEL_RANGE_LABELS[2]})</option>
+                <option value="3">Nhóm 3 ({LEVEL_RANGE_LABELS[3]})</option>
+                <option value="4">Nhóm 4 ({LEVEL_RANGE_LABELS[4]})</option>
               </select>
 
               <select

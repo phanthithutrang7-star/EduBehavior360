@@ -1426,42 +1426,47 @@ export const AdminPage: React.FC<{ section: AdminSection }> = ({ section }) => {
           }}
           className="space-y-5"
         >
-          {/* Fixed Civilization Score Rules (QĐ 67 & Mục II/V) */}
+          {/* Fixed Civilization Score Rules (VM01–VM47 · Mục II/V/VI) */}
           <Card className="space-y-4">
             <h2 className="text-base font-bold text-[#172B4D]">
-              1. Quy tắc điểm & đánh giá hàng tháng (Quyết định 67/QĐ-PTFPT & Thông tư 22)
+              1. Quy tắc điểm văn minh & ngưỡng theo dõi (Bản hợp nhất VM01–VM47)
             </h2>
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
               <div className="p-3 rounded-xl bg-[#EAF2FF] border border-blue-200/70">
                 <p className="text-[11px] font-semibold text-[#1D4ED8]">Điểm khởi đầu tháng</p>
                 <p className="text-xl font-extrabold text-[#172B4D] tabular-nums mt-0.5">100đ</p>
-                <p className="text-[10px] text-slate-500">Trừ theo L01–L34, sàn 0đ</p>
+                <p className="text-[10px] text-slate-500">Trừ theo VM01–VM47, sàn 0đ</p>
               </div>
               {([1, 2, 3, 4] as const).map((lvl) => (
                 <div key={lvl} className="p-3 rounded-xl bg-slate-50 border border-slate-200/80">
-                  <p className="text-[11px] font-semibold text-slate-500">Lỗi Mức {lvl}</p>
+                  <p className="text-[11px] font-semibold text-slate-500">Lỗi Nhóm {lvl}</p>
                   <p className="text-base font-extrabold text-[#EF4444] tabular-nums mt-1">
                     {LEVEL_RANGE_LABELS[lvl]}
                   </p>
                   <p className="text-[10px] text-slate-500">
-                    {lvl === 4 ? 'Xử lý chính thức QĐ 67' : 'Tái phạm: 1,5× / 2×'}
+                    {lvl === 4 ? 'Theo dõi nội bộ + QĐ 67' : 'Tái phạm: 1,5× / 2×'}
                   </p>
                 </div>
               ))}
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 pt-1">
-              {MONTHLY_RANK_TIERS.map((t) => (
-                <div key={t.key} className="p-2 rounded-lg bg-slate-50 border border-slate-100 text-center">
-                  <div className="text-[11px] font-extrabold text-[#172B4D]">{t.label}</div>
-                  <div className="text-[11px] font-bold text-[#2563EB] tabular-nums">{t.rangeLabel}đ</div>
-                </div>
-              ))}
+            <div className="space-y-1.5 pt-1">
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+                {MONTHLY_RANK_TIERS.map((t) => (
+                  <div key={t.key} className="p-2.5 rounded-lg bg-slate-50 border border-slate-100 text-center">
+                    <div className="text-[11px] font-extrabold text-[#172B4D]">{t.label}</div>
+                    <div className="text-[11px] font-bold text-[#2563EB] tabular-nums mt-0.5">{t.rangeLabel}đ</div>
+                  </div>
+                ))}
+              </div>
+              <p className="text-[11px] text-slate-500">
+                Các ngưỡng trên là mức cảnh báo và can thiệp trong hệ thống quản lý điểm văn minh, không phải xếp loại rèn luyện.
+              </p>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2">
               <div>
-                <FieldLabel>Ngưỡng Văn minh tốt (≥)</FieldLabel>
+                <FieldLabel>Ngưỡng Duy trì, phát huy (≥)</FieldLabel>
                 <input
                   type="number"
                   min={50}
@@ -1472,7 +1477,7 @@ export const AdminPage: React.FC<{ section: AdminSection }> = ({ section }) => {
                 />
               </div>
               <div>
-                <FieldLabel>Ngưỡng Cần nhắc nhở (≥)</FieldLabel>
+                <FieldLabel>Ngưỡng Nhắc nhở, cải thiện (≥)</FieldLabel>
                 <input
                   type="number"
                   min={30}
@@ -1483,7 +1488,7 @@ export const AdminPage: React.FC<{ section: AdminSection }> = ({ section }) => {
                 />
               </div>
               <div>
-                <FieldLabel>Ngưỡng Cảnh báo (≥)</FieldLabel>
+                <FieldLabel>Ngưỡng Cảnh báo, phối hợp (≥)</FieldLabel>
                 <input
                   type="number"
                   min={0}

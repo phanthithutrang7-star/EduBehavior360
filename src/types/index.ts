@@ -4,19 +4,49 @@ export type EducationLevel = 'THCS' | 'THPT';
 
 export type ViolationLevel = 1 | 2 | 3 | 4;
 
-// Default base deduction per level (individual codes L01-L34 carry exact points from QĐ 67 proposal)
+// Default base deduction per group (codes VM01–VM47 carry exact point or min–max range from the unified catalog)
 export const LEVEL_DEDUCTION_POINTS: Record<ViolationLevel, number> = {
   1: 2,
   2: 5,
-  3: 10,
-  4: 20,
+  3: 15,
+  4: 30,
 };
 
 export const LEVEL_RANGE_LABELS: Record<ViolationLevel, string> = {
-  1: '-2 đến -3đ',
+  1: '-2đ/lần',
   2: '-5 đến -8đ',
-  3: '-10 đến -15đ',
-  4: '-20đ*',
+  3: '-10 đến -20đ',
+  4: '-20 đến -50đ',
+};
+
+export const VIOLATION_GROUP_META: Record<
+  ViolationLevel,
+  { name: string; rangeLabel: string; description: string }
+> = {
+  1: {
+    name: 'Nhóm 1 – Vi phạm thông thường',
+    rangeLabel: '2 điểm/lần',
+    description:
+      'Lỗi thông thường, không cố ý, xuất phát từ thói quen chưa phù hợp, chưa gây hậu quả nghiêm trọng; nhắc nhở và hướng dẫn điều chỉnh.',
+  },
+  2: {
+    name: 'Nhóm 2 – Vi phạm cần can thiệp',
+    rangeLabel: '5 điểm/lần (một số lỗi 5–8 điểm)',
+    description:
+      'Hành vi có khả năng gây ảnh hưởng xấu, cần yêu cầu dừng và điều chỉnh ngay; ghi nhận, thông báo GVCN khi cần.',
+  },
+  3: {
+    name: 'Nhóm 3 – Vi phạm nghiêm trọng',
+    rangeLabel: '10–20 điểm/lần',
+    description:
+      'Hành vi gây hậu quả hoặc ảnh hưởng xấu rõ rệt; xác minh, báo GVCN/BGH, phối hợp phụ huynh và yêu cầu khắc phục.',
+  },
+  4: {
+    name: 'Nhóm 4 – Vi phạm đặc biệt nghiêm trọng',
+    rangeLabel: '20–50 điểm/lần',
+    description:
+      'Hành vi đặc biệt nghiêm trọng, đe dọa an toàn, sức khỏe, danh dự, tài sản hoặc quyền lợi người khác; báo cáo ngay BGH và xử lý theo quy định.',
+  },
 };
 
 export type StudentQuality = 'YEU_NUOC' | 'NHAN_AI' | 'CHAM_CHI' | 'TRUNG_THUC' | 'TRACH_NHIEM';
@@ -33,41 +63,35 @@ export const STUDENT_QUALITIES: StudentQualityMeta[] = [
     key: 'YEU_NUOC',
     label: 'Yêu nước',
     criteria: 'Có ý thức giữ gìn tài sản, môi trường, thực hiện nội quy và trách nhiệm với tập thể',
-    violationCodesSummary: 'L06, L11, L13, L22, L30',
+    violationCodesSummary: 'VM08, VM09, VM36, VM44',
   },
   {
     key: 'NHAN_AI',
     label: 'Nhân ái',
     criteria: 'Tôn trọng, yêu thương, giúp đỡ bạn bè; không xúc phạm, kỳ thị, cô lập người khác',
-    violationCodesSummary: 'L01, L25, L29, L31',
+    violationCodesSummary: 'VM05, VM11, VM20, VM33, VM34, VM37, VM38, VM43',
   },
   {
     key: 'CHAM_CHI',
     label: 'Chăm chỉ',
     criteria: 'Có ý thức học tập, chuẩn bị bài, tham gia hoạt động và nỗ lực tiến bộ',
-    violationCodesSummary: 'L07, L08, L09',
+    violationCodesSummary: 'VM01, VM02, VM10, VM17, VM18, VM25',
   },
   {
     key: 'TRUNG_THUC',
     label: 'Trung thực',
     criteria: 'Trung thực trong học tập, kiểm tra, thi cử; biết nhận lỗi và sửa lỗi',
-    violationCodesSummary: 'L10, L18, L24, L26',
+    violationCodesSummary: 'VM30, VM31, VM32, VM39, VM40, VM45',
   },
   {
     key: 'TRACH_NHIEM',
     label: 'Trách nhiệm',
     criteria: 'Chấp hành nội quy, bảo đảm an toàn, giữ gìn tài sản và thực hiện trách nhiệm với bản thân, tập thể',
-    violationCodesSummary: 'L02–L05, L12, L14–L17, L19–L23, L27, L28, L32–L34',
+    violationCodesSummary: 'VM03, VM04, VM06, VM07, VM12–VM16, VM19, VM21–VM28, VM35, VM41, VM42, VM46, VM47',
   },
 ];
 
-export type MonthlyRankKey =
-  | 'XUAT_SAC'
-  | 'TOT'
-  | 'KHA'
-  | 'DAT'
-  | 'CAN_CO_GANG'
-  | 'CAN_THEO_DOI_DAC_BIET';
+export type MonthlyRankKey = 'DUY_TRI' | 'NHAC_NHO' | 'CANH_BAO' | 'THEO_DOI_DAC_BIET';
 
 export interface MonthlyRankTier {
   key: MonthlyRankKey;
@@ -81,57 +105,39 @@ export interface MonthlyRankTier {
 
 export const MONTHLY_RANK_TIERS: MonthlyRankTier[] = [
   {
-    key: 'XUAT_SAC',
-    label: 'Xuất sắc',
-    rangeLabel: '95–100',
-    minScore: 95,
-    maxScore: 100,
-    guidance: 'Gương mẫu, chấp hành tốt nội quy, tích cực và có đóng góp.',
-    tone: 'success',
-  },
-  {
-    key: 'TOT',
-    label: 'Tốt',
-    rangeLabel: '90–94',
+    key: 'DUY_TRI',
+    label: 'Duy trì, phát huy',
+    rangeLabel: '90–100',
     minScore: 90,
-    maxScore: 94,
-    guidance: 'Chấp hành tốt, có một vài vi phạm nhỏ.',
+    maxScore: 100,
+    guidance: 'Ghi nhận, tuyên dương hành vi tích cực; tiếp tục duy trì nề nếp.',
     tone: 'success',
   },
   {
-    key: 'KHA',
-    label: 'Khá',
+    key: 'NHAC_NHO',
+    label: 'Nhắc nhở, cải thiện',
     rangeLabel: '80–89',
     minScore: 80,
     maxScore: 89,
-    guidance: 'Có vi phạm cần nhắc nhở, cần cải thiện một số mặt.',
+    guidance: 'Thông báo mã lỗi; xác định mục tiêu cải thiện; theo dõi trong tuần tiếp theo.',
     tone: 'info',
   },
   {
-    key: 'DAT',
-    label: 'Đạt',
-    rangeLabel: '65–79',
-    minScore: 65,
+    key: 'CANH_BAO',
+    label: 'Cảnh báo, phối hợp',
+    rangeLabel: '70–79',
+    minScore: 70,
     maxScore: 79,
-    guidance: 'Vi phạm nhiều lần hoặc có lỗi ảnh hưởng tập thể.',
+    guidance: 'Trao đổi riêng; học sinh tự nhận xét/cam kết; phối hợp phụ huynh; mục tiêu cải thiện theo tuần.',
     tone: 'warning',
   },
   {
-    key: 'CAN_CO_GANG',
-    label: 'Cần cố gắng',
-    rangeLabel: '50–64',
-    minScore: 50,
-    maxScore: 64,
-    guidance: 'Nề nếp chưa tốt; cần phối hợp giáo viên và phụ huynh.',
-    tone: 'warning',
-  },
-  {
-    key: 'CAN_THEO_DOI_DAC_BIET',
-    label: 'Cần theo dõi đặc biệt',
-    rangeLabel: 'Dưới 50',
+    key: 'THEO_DOI_DAC_BIET',
+    label: 'Theo dõi đặc biệt',
+    rangeLabel: 'Dưới 70',
     minScore: 0,
-    maxScore: 49,
-    guidance: 'Có nhiều vi phạm hoặc vi phạm nghiêm trọng; cần xem xét hỗ trợ/xử lý.',
+    maxScore: 69,
+    guidance: 'Báo bộ phận quản lý; lập kế hoạch hỗ trợ; phối hợp phụ huynh; theo dõi hằng tuần.',
     tone: 'danger',
   },
 ];
@@ -333,8 +339,11 @@ export interface ViolationCode {
   nameEn: string;
   description: string;
   example: string;
-  points: number; // Exact base deduction points per QĐ 67 proposal (2, 3, 5, 7, 8, 10, 15, 20)
-  requiresOfficialHandling?: boolean; // Marked with (*) in QĐ 67: point deduction does not replace official disciplinary handling
+  points: number; // Default base deduction points (e.g., 2, 5, 10, 15, 30)
+  minPoints?: number; // Lower bound for ranged codes (e.g., 5 for 5–8, 10 for 10–20, 20 for 20–50)
+  maxPoints?: number; // Upper bound for ranged codes (e.g., 8 for 5–8, 20 for 10–20, 50 for 20–50)
+  sourceRef?: string; // Source cross-reference (e.g., "Excel: L1; Word cũ: L08 (đi trễ)")
+  requiresOfficialHandling?: boolean; // Nhóm 4 / nghiêm trọng: điểm văn minh không thay thế quy trình xử lý chính thức theo QĐ 67
   qualities?: StudentQuality[]; // Linked GDPT 2018 qualities
   guidance: string;
   notifyParent: boolean;
@@ -343,6 +352,13 @@ export interface ViolationCode {
   status: 'ACTIVE' | 'DISABLED';
   version: number;
   isDemo?: boolean;
+}
+
+export function formatViolationPointsRange(vc: Pick<ViolationCode, 'points' | 'minPoints' | 'maxPoints' | 'level'>): string {
+  const base = vc.points >= 0 ? vc.points : LEVEL_DEDUCTION_POINTS[vc.level];
+  const min = vc.minPoints ?? base;
+  const max = vc.maxPoints ?? base;
+  return min < max ? `-${min}–${max}đ` : `-${base}đ`;
 }
 
 export interface ViolationTimelineEvent {
@@ -639,7 +655,11 @@ export interface MonthlyRankEvaluation extends MonthlyRankTier {
 }
 
 /**
- * Mục II & Mục VII – Thang xếp loại 6 mức hàng tháng + Điều kiện giới hạn xếp loại
+ * Mục VI – Ngưỡng theo dõi và hỗ trợ điểm văn minh (4 mức quản lý nội bộ, không phải xếp loại rèn luyện)
+ * - 90–100: Duy trì, phát huy
+ * - 80–89: Nhắc nhở, cải thiện
+ * - 70–79: Cảnh báo, phối hợp
+ * - Dưới 70: Theo dõi đặc biệt
  */
 export function evaluateMonthlyRank(
   score: number,
@@ -650,37 +670,34 @@ export function evaluateMonthlyRank(
   },
 ): MonthlyRankEvaluation {
   const safeScore = Math.max(0, Math.min(100, score));
-  let baseTier: MonthlyRankTier = MONTHLY_RANK_TIERS[MONTHLY_RANK_TIERS.length - 1];
-  if (safeScore >= 95) baseTier = MONTHLY_RANK_TIERS[0];
-  else if (safeScore >= 90) baseTier = MONTHLY_RANK_TIERS[1];
-  else if (safeScore >= 80) baseTier = MONTHLY_RANK_TIERS[2];
-  else if (safeScore >= 65) baseTier = MONTHLY_RANK_TIERS[3];
-  else if (safeScore >= 50) baseTier = MONTHLY_RANK_TIERS[4];
+  let baseTier: MonthlyRankTier = MONTHLY_RANK_TIERS[3]; // Dưới 70: Theo dõi đặc biệt
+  if (safeScore >= 90) baseTier = MONTHLY_RANK_TIERS[0]; // 90–100: Duy trì, phát huy
+  else if (safeScore >= 80) baseTier = MONTHLY_RANK_TIERS[1]; // 80–89: Nhắc nhở, cải thiện
+  else if (safeScore >= 70) baseTier = MONTHLY_RANK_TIERS[2]; // 70–79: Cảnh báo, phối hợp
 
   const capNotes: string[] = [];
-  let finalTier = baseTier;
   let isCapped = false;
 
-  if (opts?.hasLevel3OrAbove && finalTier.key === 'XUAT_SAC') {
-    finalTier = MONTHLY_RANK_TIERS[1]; // Cap to Tốt (không xếp Xuất sắc)
-    isCapped = true;
-    capNotes.push('Có vi phạm Mức độ 3–4 trong tháng: không xếp loại Xuất sắc (Mục VII).');
-  }
-
   if (opts?.hasOfficialHandlingViolation) {
-    capNotes.push('Có hành vi nghiêm trọng (*) theo QĐ 67: xem xét giới hạn xếp loại và biện pháp xử lý.');
+    isCapped = true;
+    capNotes.push(
+      'Có hành vi Nhóm 4 đặc biệt nghiêm trọng: điểm văn minh chỉ là công cụ theo dõi nội bộ, cần báo ngay BGH và xử lý theo QĐ 67/QĐ-PTFPT.',
+    );
+  } else if (opts?.hasLevel3OrAbove) {
+    capNotes.push(
+      'Có vi phạm Nhóm 3 nghiêm trọng trong tháng: cần xác minh, báo GVCN/BGH, phối hợp phụ huynh và yêu cầu khắc phục.',
+    );
   }
 
   if ((opts?.maxRepeatCount ?? 0) >= 4) {
-    if (finalTier.key === 'XUAT_SAC') {
-      finalTier = MONTHLY_RANK_TIERS[1];
-      isCapped = true;
-    }
-    capNotes.push(`Tái phạm ${opts?.maxRepeatCount} lần cùng mã lỗi: xem xét giới hạn xếp loại dù tổng điểm cao.`);
+    isCapped = true;
+    capNotes.push(
+      `Tái phạm ${opts?.maxRepeatCount} lần cùng mã lỗi trong tháng: GVCN phối hợp phụ huynh và xem xét biện pháp giáo dục/xử lý; không chỉ xử lý bằng điểm.`,
+    );
   }
 
   return {
-    ...finalTier,
+    ...baseTier,
     rawKey: baseTier.key,
     isCapped,
     capReason: capNotes.length > 0 ? capNotes.join(' ') : undefined,
