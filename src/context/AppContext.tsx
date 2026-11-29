@@ -64,6 +64,7 @@ import { ToastItem, ToastStack } from '../components/ui/Primitives';
 
 export interface ActiveUser {
   uid: string;
+  username?: string;
   displayName: string;
   email: string;
   role: UserRole;
@@ -91,6 +92,8 @@ export interface StudentMetrics {
 interface AppContextValue {
   // Auth & Navigation
   authReady: boolean;
+  authToken: string | null;
+  adminClaimed: boolean;
   firebaseUser: FirebaseUser | null;
   activeUser: ActiveUser | null;
   isFirestoreSynced: boolean;
@@ -106,9 +109,18 @@ interface AppContextValue {
   navigate: (page: PageRoute, opts?: { studentId?: string; classId?: string }) => void;
   setSelectedViolationId: (id: string | null) => void;
   setQuickEntryOpen: (open: boolean) => void;
-  signInGoogle: () => Promise<void>;
-  enterDemoRole: (role: UserRole) => void;
-  switchPreviewRole: (role: UserRole) => void;
+  bootstrapAdmin: (payload: {
+    username: string;
+    displayName: string;
+    email?: string;
+    password: string;
+  }) => Promise<{ ok: boolean; error?: string }>;
+  loginWithCredentials: (
+    role: UserRole,
+    username: string,
+    password: string,
+  ) => Promise<{ ok: boolean; error?: string }>;
+  refreshServerUsers: () => Promise<void>;
   signOutAll: () => Promise<void>;
   seedDemoDataToFirestore: () => Promise<void>;
 
@@ -175,9 +187,14 @@ interface AppContextValue {
   deleteStudent: (studentId: string) => Promise<void>;
   saveClassRoom: (cls: Omit<ClassRoom, 'id'> & { id?: string }) => Promise<void>;
   saveTeacher: (tch: Omit<Teacher, 'id'> & { id?: string }) => Promise<void>;
-  saveUserAccount: (usr: Omit<UserAccount, 'id'> & { id?: string }) => Promise<void>;
-  resetUserPassword: (userId: string) => Promise<void>;
-  completeFirstLoginPasswordChange: () => Promise<void>;
+  saveUserAccount: (
+    usr: Omit<UserAccount, 'id'> & { id?: string; initialPassword?: string },
+  ) => Promise<{ ok: boolean; error?: string }>;
+  resetUserPassword: (
+    userId: string,
+    newTemporaryPassword: string,
+  ) => Promise<{ ok: boolean; error?: string }>;
+  completeFirstLoginPasswordChange: (newPassword: string) => Promise<{ ok: boolean; error?: string }>;
   saveSchoolYear: (sy: Omit<SchoolYear, 'id'> & { id?: string }) => Promise<void>;
   saveViolationCode: (vc: Omit<ViolationCode, 'id'> & { id?: string }) => Promise<void>;
   bulkImportViolationCodes: (rows: Omit<ViolationCode, 'id'>[]) => Promise<number>;
@@ -221,6 +238,8 @@ const ROLE_DISPLAY_NAMES: Record<UserRole, string> = {
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [authReady, setAuthReady] = useState(false);
+  const [authToken, setAuthToken] = useState<string | null>(null);
+  const [adminClaimed, setAdminClaimed] = useState(false);
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
   const [activeUser, setActiveUser] = useState<ActiveUser | null>(null);
   const [firestoreConnected, setFirestoreConnected] = useState(true);
@@ -235,7 +254,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [globalSearch, setGlobalSearch] = useState('');
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
-  const [users, setUsers] = useState<UserAccount[]>(DEMO_USERS);
+  const [users, setUsers] = useState<UserAccount[]>([]);
   const [schoolYears, setSchoolYears] = useState<SchoolYear[]>(DEMO_SCHOOL_YEARS);
   const [classes, setClasses] = useState<ClassRoom[]>(DEMO_CLASSES);
   const [teachers, setTeachers] = useState<Teacher[]>(DEMO_TEACHERS);
@@ -259,9 +278,38 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   useEffect(() => {
     testConnection().then((ok) => setFirestoreConnected(ok));
+    fetch('/api/auth/bootstrap-status')
+      .then((res) => res.json())
+      .then((data: { adminClaimed?: boolean }) => {
+        setAdminClaimed(Boolean(data.adminClaimed));
+      })
+      .catch(() => {
+        setAdminClaimed(false);
+      })
+      .finally(() => {
+        setAuthReady(true);
+      });
   }, []);
 
-  // Auth listener
+  // Load server-managed accounts list whenever an Admin signs in
+  const refreshServerUsers = async (tokenOverride?: string | null) => {
+    const tok = tokenOverride ?? authToken;
+    if (!tok) return;
+    try {
+      const res = await fetch('/api/auth/users', {
+        headers: { Authorization: `Bearer ${tok}` },
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as { users?: UserAccount[] };
+      if (Array.isArray(data.users)) {
+        setUsers(data.users);
+      }
+    } catch (err) {
+      console.warn('Could not fetch server users:', err);
+    }
+  };
+
+  // Auth listener (kept passive for optional Firebase state sync)
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (fbUser) => {
       setFirebaseUser(fbUser);
@@ -608,69 +656,78 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const signInGoogle = async () => {
-    try {
-      await loginWithGoogle();
-      addToast('success', 'Đăng nhập Google thành công!');
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Không thể đăng nhập Google.';
-      addToast('error', `Đăng nhập thất bại: ${msg}`);
+  const applyAuthenticatedSession = (token: string, user: UserAccount) => {
+    setAuthToken(token);
+    setActiveUser({
+      uid: user.uid,
+      username: user.username,
+      displayName: user.displayName,
+      email: user.email,
+      role: user.role,
+      homeroomClassId: user.homeroomClassId,
+      assignedClassIds: user.assignedClassIds,
+      subject: user.subject,
+      studentIds: user.studentIds,
+      mustChangePassword: Boolean(user.mustChangePassword),
+      isFirebaseAuth: false,
+      isDemoSession: false,
+    });
+    setCurrentPage(user.role === 'PARENT' ? 'parent-portal' : 'dashboard');
+    if (user.role === 'ADMIN') {
+      void refreshServerUsers(token);
     }
   };
 
-  const getDemoUserByRole = (role: UserRole): UserAccount => {
-    return (
-      users.find((u) => u.role === role) ||
-      DEMO_USERS.find((u) => u.role === role) ||
-      DEMO_USERS[0]
-    );
+  const bootstrapAdmin: AppContextValue['bootstrapAdmin'] = async (payload) => {
+    try {
+      const res = await fetch('/api/auth/bootstrap-admin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = (await res.json()) as { token?: string; user?: UserAccount; error?: string };
+      if (!res.ok || !data.token || !data.user) {
+        return { ok: false, error: data.error || 'Không thể khởi tạo tài khoản Quản trị.' };
+      }
+      setAdminClaimed(true);
+      applyAuthenticatedSession(data.token, data.user);
+      addToast('success', 'Đã khởi tạo tài khoản Quản trị hệ thống thành công!');
+      return { ok: true };
+    } catch {
+      return { ok: false, error: 'Lỗi kết nối máy chủ xác thực.' };
+    }
   };
 
-  const enterDemoRole = (role: UserRole) => {
-    const u = getDemoUserByRole(role);
-    setActiveUser({
-      uid: u.uid,
-      displayName: u.displayName,
-      email: u.email,
-      role: u.role,
-      homeroomClassId: u.homeroomClassId,
-      assignedClassIds: u.assignedClassIds,
-      subject: u.subject,
-      studentIds: u.studentIds,
-      mustChangePassword: Boolean(u.mustChangePassword),
-      isFirebaseAuth: false,
-      isDemoSession: true,
-    });
-    setCurrentPage(role === 'PARENT' ? 'parent-portal' : 'dashboard');
-    addToast('info', `Đang trải nghiệm vai trò ${ROLE_DISPLAY_NAMES[role]}.`);
-  };
-
-  const switchPreviewRole = (role: UserRole) => {
-    const u = getDemoUserByRole(role);
-    setActiveUser((prev) => {
-      const keepFirebase = Boolean(prev?.isFirebaseAuth && role === 'ADMIN');
-      return {
-        uid: keepFirebase ? prev!.uid : u.uid,
-        displayName: keepFirebase ? prev!.displayName : u.displayName,
-        email: keepFirebase ? prev!.email : u.email,
-        role,
-        homeroomClassId: u.homeroomClassId,
-        assignedClassIds: u.assignedClassIds,
-        subject: u.subject,
-        studentIds: u.studentIds,
-        mustChangePassword: Boolean(u.mustChangePassword),
-        isFirebaseAuth: keepFirebase,
-        isDemoSession: !keepFirebase,
-      };
-    });
-    setCurrentPage(role === 'PARENT' ? 'parent-portal' : 'dashboard');
+  const loginWithCredentials: AppContextValue['loginWithCredentials'] = async (
+    role,
+    username,
+    password,
+  ) => {
+    try {
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ role, username, password }),
+      });
+      const data = (await res.json()) as { token?: string; user?: UserAccount; error?: string };
+      if (!res.ok || !data.token || !data.user) {
+        return { ok: false, error: data.error || 'Đăng nhập thất bại.' };
+      }
+      applyAuthenticatedSession(data.token, data.user);
+      addToast('success', `Đăng nhập thành công (${ROLE_DISPLAY_NAMES[data.user.role]}).`);
+      return { ok: true };
+    } catch {
+      return { ok: false, error: 'Không thể kết nối máy chủ xác thực.' };
+    }
   };
 
   const signOutAll = async () => {
     if (firebaseUser) {
       await logoutFirebase();
     }
+    setAuthToken(null);
     setActiveUser(null);
+    setUsers([]);
     setSelectedStudentId(null);
     setSelectedClassId(null);
     setSelectedViolationId(null);
@@ -1360,81 +1417,129 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const saveUserAccount: AppContextValue['saveUserAccount'] = async (usr) => {
-    const isCreate = !usr.id;
-    const id = usr.id || makeId('usr');
-    const full: UserAccount = {
-      ...usr,
-      id,
-      uid: usr.uid || id,
-      // New accounts default to requiring password change on first login
-      mustChangePassword: isCreate ? (usr.mustChangePassword ?? true) : Boolean(usr.mustChangePassword),
-      isDemo: !canPersistToFirestore,
-    };
-    setUsers((prev) => (isCreate ? [full, ...prev] : prev.map((u) => (u.id === id ? full : u))));
-    const { id: _id, ...fsData } = full;
-    await persistDoc('users', full.uid, fsData as unknown as Record<string, unknown>, isCreate);
-    await writeAuditLog({
-      action: isCreate ? 'CREATE_USER' : 'UPDATE_USER_RBAC',
-      objectType: 'users',
-      objectId: full.uid,
-      objectLabel: full.displayName,
-      afterSummary: `Vai trò: ${full.role} · Trạng thái: ${full.status}`,
-      reason: 'Quản trị tài khoản và phân quyền RBAC',
-    });
-    addToast('success', `Đã lưu tài khoản ${full.displayName} (${full.role}).`);
-  };
-
-  // Admin password reset policy: triggers reset & forces change on first login; NEVER exposes plaintext password
-  const resetUserPassword: AppContextValue['resetUserPassword'] = async (userId) => {
-    const target = users.find((u) => u.id === userId || u.uid === userId);
-    if (!target) return;
-    const resetAt = new Date().toISOString();
-    setUsers((prev) =>
-      prev.map((u) =>
-        u.id === target.id
-          ? { ...u, mustChangePassword: true, passwordResetAt: resetAt }
-          : u,
-      ),
-    );
-    await persistDoc(
-      'users',
-      target.uid,
-      { mustChangePassword: true, passwordResetAt: resetAt },
-      false,
-    );
-    await writeAuditLog({
-      action: 'RESET_USER_PASSWORD',
-      objectType: 'users',
-      objectId: target.uid,
-      objectLabel: `${target.displayName} (${target.email})`,
-      beforeSummary: 'Trạng thái mật khẩu cũ (ẩn bảo mật)',
-      afterSummary: 'Đã cấp lại mật khẩu mặc định tạm thời · Bắt buộc đổi khi đăng nhập lần tới',
-      reason: 'Admin thực hiện cấp lại mật khẩu theo yêu cầu bảo mật',
-    });
-    addToast(
-      'success',
-      `Đã cấp lại mật khẩu cho ${target.displayName}. Người dùng bắt buộc đổi mật khẩu mới ở lần đăng nhập kế tiếp (hệ thống không hiển thị mật khẩu gốc).`,
-    );
-  };
-
-  const completeFirstLoginPasswordChange: AppContextValue['completeFirstLoginPasswordChange'] = async () => {
-    if (!activeUser) return;
-    setActiveUser((prev) => (prev ? { ...prev, mustChangePassword: false } : null));
-    setUsers((prev) =>
-      prev.map((u) => (u.uid === activeUser.uid ? { ...u, mustChangePassword: false } : u)),
-    );
-    if (canPersistToFirestore && firebaseUser) {
-      await persistDoc('users', firebaseUser.uid, { mustChangePassword: false }, false);
+    if (!authToken) {
+      return { ok: false, error: 'Phiên đăng nhập không hợp lệ.' };
     }
-    await writeAuditLog({
-      action: 'CHANGE_PASSWORD_FIRST_LOGIN',
-      objectType: 'users',
-      objectId: activeUser.uid,
-      objectLabel: activeUser.displayName,
-      afterSummary: 'Người dùng đã hoàn tất đổi mật khẩu cá nhân',
-      reason: 'Tuân thủ chính sách đổi mật khẩu lần đăng nhập đầu tiên',
-    });
-    addToast('success', 'Đã cập nhật mật khẩu cá nhân thành công!');
+    try {
+      const isCreate = !usr.id;
+      const res = await fetch('/api/auth/users', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify(usr),
+      });
+      const data = (await res.json()) as { user?: UserAccount; error?: string };
+      if (!res.ok || !data.user) {
+        const errMsg = data.error || 'Không thể lưu tài khoản.';
+        addToast('error', errMsg);
+        return { ok: false, error: errMsg };
+      }
+      const saved = data.user;
+      setUsers((prev) =>
+        isCreate ? [saved, ...prev] : prev.map((u) => (u.id === saved.id ? saved : u)),
+      );
+      await writeAuditLog({
+        action: isCreate ? 'CREATE_USER' : 'UPDATE_USER_RBAC',
+        objectType: 'users',
+        objectId: saved.uid,
+        objectLabel: `${saved.displayName} (TK: ${saved.username})`,
+        afterSummary: `Vai trò: ${saved.role} · Trạng thái: ${saved.status}`,
+        reason: isCreate
+          ? 'Quản trị hệ thống tạo tài khoản mới'
+          : 'Quản trị hệ thống cập nhật phân quyền tài khoản',
+      });
+      addToast(
+        'success',
+        isCreate
+          ? `Đã tạo tài khoản "${saved.username}" (${saved.role}). Người dùng có thể đăng nhập ngay.`
+          : `Đã cập nhật tài khoản "${saved.username}" (${saved.role}).`,
+      );
+      return { ok: true };
+    } catch {
+      addToast('error', 'Lỗi kết nối máy chủ khi lưu tài khoản.');
+      return { ok: false, error: 'Lỗi kết nối máy chủ.' };
+    }
+  };
+
+  // Admin password reset policy: hashes new temporary password on server & forces change on next login
+  const resetUserPassword: AppContextValue['resetUserPassword'] = async (
+    userId,
+    newTemporaryPassword,
+  ) => {
+    if (!authToken) return { ok: false, error: 'Phiên đăng nhập không hợp lệ.' };
+    try {
+      const res = await fetch(`/api/auth/users/${encodeURIComponent(userId)}/reset-password`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({ newTemporaryPassword }),
+      });
+      const data = (await res.json()) as { user?: UserAccount; error?: string };
+      if (!res.ok || !data.user) {
+        const errMsg = data.error || 'Không thể cấp lại mật khẩu.';
+        addToast('error', errMsg);
+        return { ok: false, error: errMsg };
+      }
+      const updated = data.user;
+      setUsers((prev) => prev.map((u) => (u.id === updated.id ? updated : u)));
+      await writeAuditLog({
+        action: 'RESET_USER_PASSWORD',
+        objectType: 'users',
+        objectId: updated.uid,
+        objectLabel: `${updated.displayName} (TK: ${updated.username})`,
+        beforeSummary: 'Mật khẩu cũ (ẩn bảo mật)',
+        afterSummary: 'Đã cấp lại mật khẩu tạm thời · Bắt buộc đổi ở lần đăng nhập kế tiếp',
+        reason: 'Admin cấp lại mật khẩu cho người dùng',
+      });
+      addToast(
+        'success',
+        `Đã cấp lại mật khẩu cho "${updated.username}". Người dùng sẽ phải đổi mật khẩu mới khi đăng nhập lần tới.`,
+      );
+      return { ok: true };
+    } catch {
+      addToast('error', 'Lỗi kết nối máy chủ khi cấp lại mật khẩu.');
+      return { ok: false, error: 'Lỗi kết nối máy chủ.' };
+    }
+  };
+
+  const completeFirstLoginPasswordChange: AppContextValue['completeFirstLoginPasswordChange'] = async (
+    newPassword,
+  ) => {
+    if (!activeUser || !authToken) return { ok: false, error: 'Phiên đăng nhập không hợp lệ.' };
+    try {
+      const res = await fetch('/api/auth/change-password', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({ newPassword }),
+      });
+      const data = (await res.json()) as { user?: UserAccount; error?: string };
+      if (!res.ok || !data.user) {
+        return { ok: false, error: data.error || 'Không thể cập nhật mật khẩu mới.' };
+      }
+      setActiveUser((prev) => (prev ? { ...prev, mustChangePassword: false } : null));
+      setUsers((prev) =>
+        prev.map((u) => (u.uid === activeUser.uid ? { ...u, mustChangePassword: false } : u)),
+      );
+      await writeAuditLog({
+        action: 'CHANGE_PASSWORD_FIRST_LOGIN',
+        objectType: 'users',
+        objectId: activeUser.uid,
+        objectLabel: activeUser.displayName,
+        afterSummary: 'Người dùng đã hoàn tất đổi mật khẩu cá nhân',
+        reason: 'Tuân thủ chính sách đổi mật khẩu lần đăng nhập đầu tiên',
+      });
+      addToast('success', 'Đã cập nhật mật khẩu cá nhân thành công!');
+      return { ok: true };
+    } catch {
+      return { ok: false, error: 'Lỗi kết nối máy chủ.' };
+    }
   };
 
   const saveSchoolYear: AppContextValue['saveSchoolYear'] = async (sy) => {
@@ -1645,6 +1750,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     <AppContext.Provider
       value={{
         authReady,
+        authToken,
+        adminClaimed,
         firebaseUser,
         activeUser,
         isFirestoreSynced,
@@ -1660,9 +1767,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         navigate,
         setSelectedViolationId,
         setQuickEntryOpen,
-        signInGoogle,
-        enterDemoRole,
-        switchPreviewRole,
+        bootstrapAdmin,
+        loginWithCredentials,
+        refreshServerUsers,
         signOutAll,
         seedDemoDataToFirestore,
         users,

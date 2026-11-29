@@ -25,7 +25,11 @@ export const FirstLoginPasswordModal: React.FC = () => {
     }
     setSaving(true);
     try {
-      await completeFirstLoginPasswordChange();
+      const res = await completeFirstLoginPasswordChange(newPassword);
+      if (!res.ok) {
+        setError(res.error || 'Không thể đổi mật khẩu. Vui lòng thử lại.');
+        return;
+      }
       setNewPassword('');
       setConfirmPassword('');
     } finally {

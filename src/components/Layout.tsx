@@ -47,14 +47,12 @@ interface SidebarEntry {
 }
 
 const ROLE_LABELS: Record<UserRole, string> = {
-  ADMIN: 'Quản trị hệ thống (Admin)',
-  BGH: 'Ban Giám Hiệu (BGH)',
-  GVCN: 'Giáo viên Chủ nhiệm',
-  GVBM: 'Giáo viên Bộ môn',
-  PARENT: 'Phụ huynh học sinh',
+  ADMIN: 'Quản trị hệ thống',
+  BGH: 'BGH',
+  GVCN: 'GVCN',
+  GVBM: 'GVBM',
+  PARENT: 'PHHS',
 };
-
-const ALL_ROLES: UserRole[] = ['ADMIN', 'BGH', 'GVCN', 'GVBM', 'PARENT'];
 
 export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const {
@@ -72,7 +70,6 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     visibleNotifications,
     unreadNotificationsCount,
     markNotificationRead,
-    switchPreviewRole,
     signOutAll,
     seedDemoDataToFirestore,
   } = useApp();
@@ -544,26 +541,8 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             </div>
           </div>
 
-          {/* Right: 5-Role Quick Switcher + Quick Entry + Bell + Profile */}
+          {/* Right: Quick Entry + Bell + Profile */}
           <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
-            {(activeUser?.isDemoSession || activeUser?.role === 'ADMIN') && (
-              <div className="hidden xl:flex items-center gap-0.5 bg-[#F2F6FC] border border-slate-200/80 p-1 rounded-full text-xs">
-                {ALL_ROLES.map((r) => (
-                  <button
-                    key={r}
-                    type="button"
-                    onClick={() => switchPreviewRole(r)}
-                    className={`px-2.5 py-1 rounded-full font-semibold transition-all duration-150 cursor-pointer whitespace-nowrap ${
-                      role === r
-                        ? 'bg-white text-[#172B4D] shadow-xs'
-                        : 'text-slate-500 hover:text-[#172B4D]'
-                    }`}
-                  >
-                    {r === 'PARENT' ? 'Phụ huynh' : r}
-                  </button>
-                ))}
-              </div>
-            )}
 
             {canQuickEntry && (
               <Button
@@ -689,38 +668,12 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                       {activeUser?.displayName}
                     </p>
                     <p className="text-[11px] text-slate-500 truncate mt-0.5">
-                      {activeUser?.email}
+                      {activeUser?.username ? `TK: ${activeUser.username}` : activeUser?.email}
                     </p>
                     <p className="text-[11px] text-[#2563EB] font-semibold mt-1.5">
-                      {ROLE_LABELS[role]} · {isFirestoreSynced ? 'Firestore Live' : 'Dữ liệu Demo'}
+                      {ROLE_LABELS[role]}
                     </p>
                   </div>
-                  {(activeUser?.isDemoSession || activeUser?.role === 'ADMIN') && (
-                    <div className="py-2 border-b border-slate-100">
-                      <p className="px-3 py-1 text-[11px] font-semibold text-slate-400">
-                        Chuyển nhanh 5 vai trò
-                      </p>
-                      <div className="grid grid-cols-2 gap-1 px-2 mt-1">
-                        {ALL_ROLES.map((r) => (
-                          <button
-                            key={r}
-                            type="button"
-                            onClick={() => {
-                              switchPreviewRole(r);
-                              setAccountOpen(false);
-                            }}
-                            className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold text-left cursor-pointer ${
-                              role === r
-                                ? 'bg-[#EAF2FF] text-[#172B4D]'
-                                : 'text-slate-600 hover:bg-slate-50'
-                            }`}
-                          >
-                            {r === 'PARENT' ? 'Phụ huynh' : r}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
                   <button
                     type="button"
                     onClick={() => {
@@ -737,20 +690,6 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             </div>
           </div>
         </header>
-
-        {/* Demo Mode Strip */}
-        {activeUser?.isDemoSession && (
-          <div className="bg-[#EAF2FF]/85 border-b border-blue-200/60 px-4 lg:px-7 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs text-[#172B4D]">
-            <span>
-              <strong>Chế độ trải nghiệm (Demo)</strong> · Vai trò:{' '}
-              <strong className="text-[#2563EB]">{ROLE_LABELS[role]}</strong> · Thang điểm văn minh:
-              100đ đầu tháng (Cấp 1: -2đ · Cấp 2: -5đ · Cấp 3: -7đ · Cấp 4: -10đ)
-            </span>
-            <Button size="sm" variant="secondary" onClick={signOutAll}>
-              Đăng nhập Google
-            </Button>
-          </div>
-        )}
 
         {/* Main Viewport */}
         <main className="flex-1 px-4 py-4 sm:px-6 lg:px-7 lg:py-5 pb-20 lg:pb-8 max-w-[1520px] w-full mx-auto animate-eb-fade">

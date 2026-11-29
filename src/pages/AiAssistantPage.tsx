@@ -15,6 +15,7 @@ const AI_TASKS = [
 
 export const AiAssistantPage: React.FC = () => {
   const {
+    authToken,
     visibleStudents,
     selectedStudentId,
     studentMetricsMap,
@@ -74,9 +75,13 @@ export const AiAssistantPage: React.FC = () => {
     setLoading(true);
     setError('');
     try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (authToken) {
+        headers.Authorization = `Bearer ${authToken}`;
+      }
       const res = await fetch('/api/ai/assist', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           taskType: selectedTask,
           prompt: customPrompt,

@@ -58,6 +58,7 @@ export type PageRoute =
 export interface UserAccount {
   id: string;
   uid: string;
+  username?: string;
   displayName: string;
   email: string;
   role: UserRole;

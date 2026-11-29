@@ -1,7 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import {
+  AlertCircle,
   Database,
   Download,
+  Eye,
+  EyeOff,
   KeyRound,
   Lock,
   Plus,
@@ -24,7 +27,6 @@ import {
 import {
   Button,
   Card,
-  ConfirmDialog,
   EmptyState,
   FieldLabel,
   Modal,
@@ -35,11 +37,11 @@ import { exportJsonBackup } from '../utils/excel';
 type AdminSection = 'teachers' | 'users' | 'school-years' | 'settings' | 'audit-logs';
 
 const ROLE_LABELS: Record<UserRole, string> = {
-  ADMIN: 'ADMIN · Quản trị hệ thống',
-  BGH: 'BGH · Ban Giám Hiệu',
-  GVCN: 'GVCN · Giáo viên Chủ nhiệm',
-  GVBM: 'GVBM · Giáo viên Bộ môn',
-  PARENT: 'PARENT · Phụ huynh',
+  BGH: 'BGH',
+  GVCN: 'GVCN',
+  GVBM: 'GVBM',
+  ADMIN: 'Quản trị hệ thống',
+  PARENT: 'PHHS',
 };
 
 export const AdminPage: React.FC<{ section: AdminSection }> = ({ section }) => {
@@ -71,7 +73,18 @@ export const AdminPage: React.FC<{ section: AdminSection }> = ({ section }) => {
   // User modal
   const [usrOpen, setUsrOpen] = useState(false);
   const [usrForm, setUsrForm] = useState<Partial<UserAccount>>({});
+  const [usrInitialPassword, setUsrInitialPassword] = useState('');
+  const [showUsrPwd, setShowUsrPwd] = useState(false);
+  const [usrError, setUsrError] = useState('');
+  const [usrSaving, setUsrSaving] = useState(false);
+  const [studentFilter, setStudentFilter] = useState('');
+
+  // Reset password modal
   const [resetTarget, setResetTarget] = useState<UserAccount | null>(null);
+  const [resetTempPassword, setResetTempPassword] = useState('');
+  const [showResetPwd, setShowResetPwd] = useState(false);
+  const [resetError, setResetError] = useState('');
+  const [resetSaving, setResetSaving] = useState(false);
 
   // School Year modal
   const [syOpen, setSyOpen] = useState(false);
@@ -356,31 +369,54 @@ export const AdminPage: React.FC<{ section: AdminSection }> = ({ section }) => {
     const filteredUsers = users.filter(
       (u) =>
         !search.trim() ||
+        (u.username || '').toLowerCase().includes(search.toLowerCase()) ||
         u.displayName.toLowerCase().includes(search.toLowerCase()) ||
         u.email.toLowerCase().includes(search.toLowerCase()) ||
         u.role.toLowerCase().includes(search.toLowerCase()),
     );
 
+    const toggleStudentId = (list: string[] | undefined, sid: string): string[] => {
+      const cur = list || [];
+      return cur.includes(sid) ? cur.filter((id) => id !== sid) : [...cur, sid];
+    };
+
+    const filteredStudentsForParent = students.filter((s) => {
+      const q = studentFilter.trim().toLowerCase();
+      if (!q) return true;
+      return (
+        s.fullName.toLowerCase().includes(q) ||
+        s.studentCode.toLowerCase().includes(q) ||
+        s.className.toLowerCase().includes(q)
+      );
+    });
+
     return (
       <div className="space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-extrabold text-[#172B4D]">Tài khoản & Phân quyền RBAC</h1>
+            <h1 className="text-2xl font-extrabold text-[#172B4D]">Quản lý Tài khoản & Phân quyền</h1>
             <p className="text-sm text-slate-500 mt-0.5">
-              5 vai trò: Admin, BGH, GVCN, GVBM, Phụ huynh. Admin có thể cấp lại mật khẩu (bắt buộc đổi mật khẩu ở lần đăng nhập kế tiếp, không lưu hoặc hiển thị mật khẩu gốc).
+              Tạo tài khoản (TK & MK) cho 5 vai trò: BGH, GVCN, GVBM, Quản trị hệ thống và PHHS.
             </p>
           </div>
           <Button
             onClick={() => {
               setUsrForm({
+                username: '',
                 displayName: '',
                 email: '',
-                role: 'GVBM',
+                role: 'GVCN',
                 subject: '',
+                homeroomClassId: '',
                 assignedClassIds: [],
+                studentIds: [],
                 status: 'ACTIVE',
                 mustChangePassword: true,
               });
+              setUsrInitialPassword('');
+              setShowUsrPwd(false);
+              setUsrError('');
+              setStudentFilter('');
               setUsrOpen(true);
             }}
           >
@@ -396,180 +432,323 @@ export const AdminPage: React.FC<{ section: AdminSection }> = ({ section }) => {
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Tìm tên, email hoặc vai trò..."
+              placeholder="Tìm tài khoản (TK), họ tên, email hoặc vai trò..."
               className={`${inputCls} pl-9`}
             />
           </div>
           <div className="flex items-center gap-2 text-xs text-slate-600 bg-slate-50 px-3 py-2 rounded-xl border border-slate-200/80">
             <ShieldCheck className="w-4 h-4 text-[#16A34A] shrink-0" />
-            <span>Bảo mật: Không lưu trữ hay hiển thị mật khẩu rõ; cấp lại chỉ kích hoạt yêu cầu đổi mật khẩu mới.</span>
+            <span>Mật khẩu được mã hóa 1 chiều trên máy chủ; tài khoản mới hoặc cấp lại sẽ buộc đổi MK khi đăng nhập.</span>
           </div>
         </Card>
+
+        {users.length <= 1 && (
+          <div className="p-4 rounded-2xl bg-[#EAF2FF]/80 border border-blue-200/80 text-xs text-[#172B4D] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <p className="font-bold">Chưa có tài khoản BGH / GVCN / GVBM / PHHS nào</p>
+              <p className="text-slate-600 mt-0.5">
+                Bấm nút <strong>Tạo tài khoản</strong> để cấp TK, mật khẩu khởi tạo và gán lớp chủ nhiệm, lớp giảng dạy hoặc học sinh cho phụ huynh.
+              </p>
+            </div>
+          </div>
+        )}
 
         <Card padding="none" className="overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead>
                 <tr className="border-b border-slate-100 text-[11px] font-semibold text-slate-500 bg-slate-50/70">
-                  <th className="py-3 px-4">Người dùng</th>
-                  <th className="py-3 px-4">Email</th>
-                  <th className="py-3 px-4">Vai trò RBAC</th>
-                  <th className="py-3 px-4">Bảo mật mật khẩu</th>
+                  <th className="py-3 px-4">Tài khoản (TK)</th>
+                  <th className="py-3 px-4">Họ tên & Email</th>
+                  <th className="py-3 px-4">Vai trò</th>
+                  <th className="py-3 px-4">Phạm vi gán quyền</th>
+                  <th className="py-3 px-4">Mật khẩu</th>
                   <th className="py-3 px-4">Trạng thái</th>
                   <th className="py-3 px-4 text-right">Thao tác</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {filteredUsers.map((u) => (
-                  <tr key={u.id} className="hover:bg-slate-50/70">
-                    <td className="py-3 px-4">
-                      <div className="font-semibold text-[#172B4D]">{u.displayName}</div>
-                      {u.subject && <div className="text-[11px] text-slate-400">Môn: {u.subject}</div>}
-                    </td>
-                    <td className="py-3 px-4 text-xs text-slate-600">{u.email}</td>
-                    <td className="py-3 px-4 text-xs font-bold text-[#2563EB]">{u.role}</td>
-                    <td className="py-3 px-4 text-xs">
-                      {u.mustChangePassword ? (
-                        <span className="inline-flex px-2 py-0.5 rounded bg-amber-50 text-amber-800 font-semibold">
-                          Chờ đổi mật khẩu lần đầu
-                        </span>
-                      ) : (
-                        <span className="text-slate-500">Đã thiết lập</span>
-                      )}
-                    </td>
-                    <td className="py-3 px-4 text-xs font-semibold">
-                      <span className={u.status === 'ACTIVE' ? 'text-[#16A34A]' : 'text-red-600'}>
-                        {u.status === 'ACTIVE' ? 'Đang hoạt động' : 'Đã khóa'}
-                      </span>
-                    </td>
-                    <td className="py-3 px-4 text-right whitespace-nowrap space-x-3 text-xs">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setUsrForm({ ...u });
-                          setUsrOpen(true);
-                        }}
-                        className="font-semibold text-[#2563EB] hover:underline cursor-pointer"
-                      >
-                        Phân quyền
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setResetTarget(u)}
-                        className="inline-flex items-center gap-1 font-semibold text-amber-700 hover:text-amber-900 cursor-pointer"
-                      >
-                        <KeyRound className="w-3.5 h-3.5" />
-                        Cấp lại MK
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          saveUserAccount({ ...u, status: u.status === 'ACTIVE' ? 'LOCKED' : 'ACTIVE' })
-                        }
-                        className="inline-flex items-center gap-1 font-semibold text-slate-600 hover:text-[#172B4D] cursor-pointer"
-                      >
-                        {u.status === 'ACTIVE' ? (
-                          <Lock className="w-3.5 h-3.5" />
-                        ) : (
-                          <Unlock className="w-3.5 h-3.5" />
+                {filteredUsers.map((u) => {
+                  const homeroomCls = u.homeroomClassId
+                    ? classes.find((c) => c.id === u.homeroomClassId)?.code
+                    : undefined;
+                  const assignedLabels = (u.assignedClassIds || [])
+                    .map((cid) => classes.find((c) => c.id === cid)?.code)
+                    .filter(Boolean);
+                  const linkedStudents = (u.studentIds || [])
+                    .map((sid) => {
+                      const st = students.find((s) => s.id === sid);
+                      return st ? `${st.fullName} (${st.className})` : null;
+                    })
+                    .filter(Boolean);
+
+                  return (
+                    <tr key={u.id} className="hover:bg-slate-50/70">
+                      <td className="py-3 px-4 font-mono text-xs font-bold text-[#172B4D]">
+                        {u.username || '—'}
+                      </td>
+                      <td className="py-3 px-4">
+                        <div className="font-semibold text-[#172B4D]">{u.displayName}</div>
+                        <div className="text-[11px] text-slate-400">{u.email}</div>
+                      </td>
+                      <td className="py-3 px-4 text-xs font-bold text-[#2563EB]">
+                        {ROLE_LABELS[u.role]}
+                      </td>
+                      <td className="py-3 px-4 text-xs text-slate-600 max-w-[240px]">
+                        {u.role === 'GVCN' && (
+                          <span>
+                            {homeroomCls ? (
+                              <strong className="text-[#172B4D]">CN: Lớp {homeroomCls}</strong>
+                            ) : (
+                              <span className="text-amber-600">Chưa gán lớp CN</span>
+                            )}
+                            {u.subject ? ` · Môn ${u.subject}` : ''}
+                          </span>
                         )}
-                        {u.status === 'ACTIVE' ? 'Khóa' : 'Mở khóa'}
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                        {u.role === 'GVBM' && (
+                          <span>
+                            {u.subject ? `Môn ${u.subject} · ` : ''}
+                            {assignedLabels.length > 0
+                              ? `Dạy: ${assignedLabels.join(', ')}`
+                              : 'Chưa gán lớp'}
+                          </span>
+                        )}
+                        {u.role === 'PARENT' && (
+                          <span>
+                            {linkedStudents.length > 0
+                              ? linkedStudents.join(', ')
+                              : 'Chưa gắn học sinh'}
+                          </span>
+                        )}
+                        {(u.role === 'BGH' || u.role === 'ADMIN') && (
+                          <span className="text-slate-500">Toàn trường (THCS & THPT)</span>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 text-xs">
+                        {u.mustChangePassword ? (
+                          <span className="inline-flex px-2 py-0.5 rounded bg-amber-50 text-amber-800 font-semibold">
+                            Chờ đổi MK lần đầu
+                          </span>
+                        ) : (
+                          <span className="text-slate-500">Đã thiết lập</span>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 text-xs font-semibold">
+                        <span className={u.status === 'ACTIVE' ? 'text-[#16A34A]' : 'text-red-600'}>
+                          {u.status === 'ACTIVE' ? 'Đang hoạt động' : 'Đã khóa'}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-right whitespace-nowrap space-x-3 text-xs">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setUsrForm({ ...u });
+                            setUsrInitialPassword('');
+                            setShowUsrPwd(false);
+                            setUsrError('');
+                            setStudentFilter('');
+                            setUsrOpen(true);
+                          }}
+                          className="font-semibold text-[#2563EB] hover:underline cursor-pointer"
+                        >
+                          Sửa / Phân quyền
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setResetTarget(u);
+                            setResetTempPassword('');
+                            setShowResetPwd(false);
+                            setResetError('');
+                          }}
+                          className="inline-flex items-center gap-1 font-semibold text-amber-700 hover:text-amber-900 cursor-pointer"
+                        >
+                          <KeyRound className="w-3.5 h-3.5" />
+                          Cấp lại MK
+                        </button>
+                        {u.id !== activeUser?.uid && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              saveUserAccount({
+                                ...u,
+                                status: u.status === 'ACTIVE' ? 'LOCKED' : 'ACTIVE',
+                              })
+                            }
+                            className="inline-flex items-center gap-1 font-semibold text-slate-600 hover:text-[#172B4D] cursor-pointer"
+                          >
+                            {u.status === 'ACTIVE' ? (
+                              <Lock className="w-3.5 h-3.5" />
+                            ) : (
+                              <Unlock className="w-3.5 h-3.5" />
+                            )}
+                            {u.status === 'ACTIVE' ? 'Khóa' : 'Mở khóa'}
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
         </Card>
 
+        {/* Create / Edit User Account Modal */}
         <Modal
           open={usrOpen}
           onClose={() => setUsrOpen(false)}
-          title={usrForm.id ? 'Cập nhật phân quyền tài khoản' : 'Tạo tài khoản mới'}
+          title={usrForm.id ? 'Cập nhật tài khoản & phân quyền' : 'Tạo tài khoản mới'}
           maxWidth="max-w-lg"
         >
           <form
             onSubmit={async (e) => {
               e.preventDefault();
-              if (!usrForm.displayName || !usrForm.email) return;
-              await saveUserAccount({
+              setUsrError('');
+              const uname = (usrForm.username || '').trim();
+              if (uname.length < 3) {
+                setUsrError('Tên tài khoản (TK) cần ít nhất 3 ký tự (không dấu, không khoảng trắng).');
+                return;
+              }
+              if (!usrForm.displayName?.trim()) {
+                setUsrError('Vui lòng nhập họ tên hiển thị.');
+                return;
+              }
+              if (!usrForm.id && usrInitialPassword.length < 6) {
+                setUsrError('Mật khẩu khởi tạo cần tối thiểu 6 ký tự.');
+                return;
+              }
+              setUsrSaving(true);
+              const res = await saveUserAccount({
                 id: usrForm.id,
                 uid: usrForm.uid || `uid-${Date.now()}`,
-                displayName: usrForm.displayName,
-                email: usrForm.email,
-                role: (usrForm.role as UserRole) || 'GVBM',
-                homeroomClassId: usrForm.homeroomClassId,
-                assignedClassIds: usrForm.assignedClassIds,
-                subject: usrForm.subject,
-                mustChangePassword: usrForm.mustChangePassword,
+                username: uname,
+                displayName: usrForm.displayName.trim(),
+                email: (usrForm.email || '').trim(),
+                role: (usrForm.role as UserRole) || 'GVCN',
+                homeroomClassId: usrForm.role === 'GVCN' ? usrForm.homeroomClassId || undefined : undefined,
+                assignedClassIds: usrForm.role === 'GVBM' ? usrForm.assignedClassIds || [] : [],
+                subject:
+                  usrForm.role === 'GVBM' || usrForm.role === 'GVCN'
+                    ? (usrForm.subject || '').trim()
+                    : undefined,
+                studentIds: usrForm.role === 'PARENT' ? usrForm.studentIds || [] : [],
+                mustChangePassword: usrForm.id ? usrForm.mustChangePassword : true,
                 status: usrForm.status || 'ACTIVE',
+                initialPassword: usrForm.id ? undefined : usrInitialPassword,
               });
+              setUsrSaving(false);
+              if (!res.ok) {
+                setUsrError(res.error || 'Không thể lưu tài khoản.');
+                return;
+              }
               setUsrOpen(false);
             }}
             className="space-y-4"
           >
-            <div>
-              <FieldLabel required>Họ tên hiển thị</FieldLabel>
-              <input
-                required
-                value={usrForm.displayName || ''}
-                onChange={(e) => setUsrForm((p) => ({ ...p, displayName: e.target.value }))}
-                className={inputCls}
-              />
-            </div>
-            <div>
-              <FieldLabel required>Email đăng nhập</FieldLabel>
-              <input
-                type="email"
-                required
-                value={usrForm.email || ''}
-                onChange={(e) => setUsrForm((p) => ({ ...p, email: e.target.value }))}
-                className={inputCls}
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-4">
+            {usrError && (
+              <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{usrError}</span>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <FieldLabel required>Vai trò RBAC</FieldLabel>
+                <FieldLabel required>Tài khoản (TK đăng nhập)</FieldLabel>
+                <input
+                  required
+                  value={usrForm.username || ''}
+                  onChange={(e) =>
+                    setUsrForm((p) => ({
+                      ...p,
+                      username: e.target.value.replace(/\s+/g, '').toLowerCase(),
+                    }))
+                  }
+                  placeholder="vd: gvcn8a1, bgh01, ph_hs01"
+                  className={`${inputCls} font-mono`}
+                />
+              </div>
+              <div>
+                <FieldLabel required>Vai trò</FieldLabel>
                 <select
-                  value={usrForm.role || 'GVBM'}
+                  value={usrForm.role || 'GVCN'}
                   onChange={(e) => setUsrForm((p) => ({ ...p, role: e.target.value as UserRole }))}
                   className={inputCls}
                 >
-                  {(Object.keys(ROLE_LABELS) as UserRole[]).map((r) => (
+                  {(['BGH', 'GVCN', 'GVBM', 'ADMIN', 'PARENT'] as UserRole[]).map((r) => (
                     <option key={r} value={r}>
                       {ROLE_LABELS[r]}
                     </option>
                   ))}
                 </select>
               </div>
+            </div>
+
+            {!usrForm.id && (
               <div>
-                <FieldLabel>Trạng thái</FieldLabel>
-                <select
-                  value={usrForm.status || 'ACTIVE'}
-                  onChange={(e) =>
-                    setUsrForm((p) => ({ ...p, status: e.target.value as UserAccount['status'] }))
-                  }
+                <FieldLabel required>Mật khẩu khởi tạo (tối thiểu 6 ký tự)</FieldLabel>
+                <div className="relative">
+                  <input
+                    type={showUsrPwd ? 'text' : 'password'}
+                    required
+                    minLength={6}
+                    value={usrInitialPassword}
+                    onChange={(e) => setUsrInitialPassword(e.target.value)}
+                    placeholder="Nhập mật khẩu bàn giao cho người dùng"
+                    className={`${inputCls} pr-10`}
+                    autoComplete="new-password"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowUsrPwd((v) => !v)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                  >
+                    {showUsrPwd ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+                <p className="text-[11px] text-slate-500 mt-1">
+                  Người dùng sẽ được yêu cầu đổi mật khẩu mới ngay trong lần đăng nhập đầu tiên.
+                </p>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <FieldLabel required>Họ tên hiển thị</FieldLabel>
+                <input
+                  required
+                  value={usrForm.displayName || ''}
+                  onChange={(e) => setUsrForm((p) => ({ ...p, displayName: e.target.value }))}
+                  placeholder="VD: Cô Nguyễn Thị Lan"
                   className={inputCls}
-                >
-                  <option value="ACTIVE">Đang hoạt động</option>
-                  <option value="LOCKED">Tạm khóa</option>
-                </select>
+                />
+              </div>
+              <div>
+                <FieldLabel>Email (không bắt buộc)</FieldLabel>
+                <input
+                  type="email"
+                  value={usrForm.email || ''}
+                  onChange={(e) => setUsrForm((p) => ({ ...p, email: e.target.value }))}
+                  placeholder="lan.nt@school.edu.vn"
+                  className={inputCls}
+                />
               </div>
             </div>
 
             {usrForm.role === 'GVCN' && (
               <div>
-                <FieldLabel>Lớp chủ nhiệm</FieldLabel>
+                <FieldLabel required>Lớp chủ nhiệm</FieldLabel>
                 <select
+                  required
                   value={usrForm.homeroomClassId || ''}
                   onChange={(e) => setUsrForm((p) => ({ ...p, homeroomClassId: e.target.value }))}
                   className={inputCls}
                 >
-                  <option value="">Chọn lớp chủ nhiệm</option>
+                  <option value="">Chọn lớp chủ nhiệm (THCS / THPT)</option>
                   {classes.map((c) => (
                     <option key={c.id} value={c.id}>
-                      Lớp {c.code} ({c.educationLevel})
+                      Lớp {c.code} ({c.educationLevel} · {c.grade})
                     </option>
                   ))}
                 </select>
@@ -582,7 +761,7 @@ export const AdminPage: React.FC<{ section: AdminSection }> = ({ section }) => {
                 <input
                   value={usrForm.subject || ''}
                   onChange={(e) => setUsrForm((p) => ({ ...p, subject: e.target.value }))}
-                  placeholder="VD: Toán học, Tiếng Anh..."
+                  placeholder="VD: Toán học, Ngữ văn, Tiếng Anh..."
                   className={inputCls}
                 />
               </div>
@@ -597,7 +776,11 @@ export const AdminPage: React.FC<{ section: AdminSection }> = ({ section }) => {
                     return (
                       <label
                         key={c.id}
-                        className="flex items-center gap-1.5 text-xs font-semibold cursor-pointer"
+                        className={`flex items-center gap-1.5 px-2 py-1 rounded-lg text-xs font-semibold cursor-pointer border ${
+                          checked
+                            ? 'bg-[#EAF2FF] border-[#3B82F6] text-[#172B4D]'
+                            : 'bg-white border-slate-200 text-slate-600'
+                        }`}
                       >
                         <input
                           type="checkbox"
@@ -617,28 +800,151 @@ export const AdminPage: React.FC<{ section: AdminSection }> = ({ section }) => {
               </div>
             )}
 
+            {usrForm.role === 'PARENT' && (
+              <div className="space-y-2">
+                <FieldLabel required>
+                  Gắn học sinh của phụ huynh ({(usrForm.studentIds || []).length} đã chọn)
+                </FieldLabel>
+                <input
+                  type="search"
+                  value={studentFilter}
+                  onChange={(e) => setStudentFilter(e.target.value)}
+                  placeholder="Tìm tên học sinh, mã HS hoặc lớp..."
+                  className={inputCls}
+                />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 p-2.5 rounded-xl border border-slate-200 bg-slate-50/70 max-h-40 overflow-y-auto">
+                  {filteredStudentsForParent.map((s) => {
+                    const checked = (usrForm.studentIds || []).includes(s.id);
+                    return (
+                      <label
+                        key={s.id}
+                        className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs cursor-pointer border ${
+                          checked
+                            ? 'bg-[#EAF2FF] border-[#3B82F6] text-[#172B4D] font-semibold'
+                            : 'bg-white border-slate-200 text-slate-700'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() =>
+                            setUsrForm((p) => ({
+                              ...p,
+                              studentIds: toggleStudentId(p.studentIds, s.id),
+                            }))
+                          }
+                        />
+                        <span className="truncate">
+                          {s.fullName} <span className="text-slate-400">({s.className})</span>
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {usrForm.id && (
+              <div>
+                <FieldLabel>Trạng thái tài khoản</FieldLabel>
+                <select
+                  value={usrForm.status || 'ACTIVE'}
+                  onChange={(e) =>
+                    setUsrForm((p) => ({ ...p, status: e.target.value as UserAccount['status'] }))
+                  }
+                  className={inputCls}
+                >
+                  <option value="ACTIVE">Đang hoạt động</option>
+                  <option value="LOCKED">Tạm khóa</option>
+                </select>
+              </div>
+            )}
+
             <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
               <Button type="button" variant="secondary" onClick={() => setUsrOpen(false)}>
                 Hủy
               </Button>
-              <Button type="submit">Lưu tài khoản</Button>
+              <Button type="submit" disabled={usrSaving}>
+                {usrSaving ? 'Đang lưu...' : usrForm.id ? 'Lưu thay đổi' : 'Tạo tài khoản'}
+              </Button>
             </div>
           </form>
         </Modal>
 
-        <ConfirmDialog
+        {/* Secure Password Reset Modal */}
+        <Modal
           open={Boolean(resetTarget)}
-          title="Xác nhận cấp lại mật khẩu"
-          message={`Hệ thống sẽ gửi yêu cầu đặt lại mật khẩu cho tài khoản "${resetTarget?.displayName}" (${resetTarget?.email}) và bắt buộc người dùng đổi mật khẩu ở lần đăng nhập tiếp theo. Thao tác này được ghi nhận vào Audit Log.`}
-          confirmLabel="Cấp lại mật khẩu"
-          onConfirm={async () => {
-            if (resetTarget) {
-              await resetUserPassword(resetTarget.id);
-            }
-            setResetTarget(null);
-          }}
-          onCancel={() => setResetTarget(null)}
-        />
+          onClose={() => setResetTarget(null)}
+          title="Cấp lại mật khẩu tạm thời"
+          maxWidth="max-w-md"
+        >
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!resetTarget) return;
+              setResetError('');
+              if (resetTempPassword.length < 6) {
+                setResetError('Mật khẩu tạm thời cần tối thiểu 6 ký tự.');
+                return;
+              }
+              setResetSaving(true);
+              const res = await resetUserPassword(resetTarget.id, resetTempPassword);
+              setResetSaving(false);
+              if (!res.ok) {
+                setResetError(res.error || 'Không thể cấp lại mật khẩu.');
+                return;
+              }
+              setResetTarget(null);
+              setResetTempPassword('');
+            }}
+            className="space-y-4"
+          >
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Đặt mật khẩu tạm thời mới cho tài khoản{' '}
+              <strong className="font-mono text-[#172B4D]">{resetTarget?.username}</strong> (
+              {resetTarget?.displayName}). Người dùng sẽ bắt buộc đổi mật khẩu ở lần đăng nhập kế tiếp.
+            </p>
+
+            {resetError && (
+              <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{resetError}</span>
+              </div>
+            )}
+
+            <div>
+              <FieldLabel required>Mật khẩu tạm thời mới (tối thiểu 6 ký tự)</FieldLabel>
+              <div className="relative">
+                <input
+                  type={showResetPwd ? 'text' : 'password'}
+                  required
+                  minLength={6}
+                  value={resetTempPassword}
+                  onChange={(e) => setResetTempPassword(e.target.value)}
+                  placeholder="Nhập mật khẩu tạm thời mới"
+                  className={`${inputCls} pr-10`}
+                  autoComplete="new-password"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowResetPwd((v) => !v)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                >
+                  {showResetPwd ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+              <Button type="button" variant="secondary" onClick={() => setResetTarget(null)}>
+                Hủy
+              </Button>
+              <Button type="submit" disabled={resetSaving}>
+                {resetSaving ? 'Đang cấp lại...' : 'Xác nhận cấp lại MK'}
+              </Button>
+            </div>
+          </form>
+        </Modal>
       </div>
     );
   }
