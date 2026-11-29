@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { KeyRound, ShieldCheck } from 'lucide-react';
+import { Eye, EyeOff, KeyRound, ShieldCheck } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { Button, FieldLabel, inputCls } from './ui/Primitives';
 
@@ -7,6 +7,7 @@ export const FirstLoginPasswordModal: React.FC = () => {
   const { activeUser, completeFirstLoginPasswordChange } = useApp();
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPwd, setShowPwd] = useState(false);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -52,10 +53,10 @@ export const FirstLoginPasswordModal: React.FC = () => {
             </div>
             <div>
               <h2 className="text-base font-extrabold font-display">
-                Đổi mật khẩu bắt buộc
+                Đổi mật khẩu bắt buộc lần đầu
               </h2>
               <p className="text-xs text-blue-100 mt-0.5">
-                Tài khoản vừa được khởi tạo hoặc cấp lại mật khẩu
+                Tài khoản <span className="font-mono font-bold">{activeUser.username || activeUser.email}</span> đang dùng mật khẩu tạm thời
               </p>
             </div>
           </div>
@@ -65,36 +66,48 @@ export const FirstLoginPasswordModal: React.FC = () => {
           <div className="p-3.5 rounded-xl bg-[#EAF2FF]/70 border border-blue-200/70 text-xs text-[#172B4D] flex items-start gap-2.5">
             <ShieldCheck className="w-4 h-4 text-[#2563EB] shrink-0 mt-0.5" />
             <p className="leading-relaxed">
-              Xin chào <strong>{activeUser.displayName}</strong>. Mật khẩu mặc định chỉ dùng cho
-              lần đăng nhập đầu tiên. Vui lòng thiết lập mật khẩu riêng của bạn để bảo mật dữ liệu
-              trường học.
+              Xin chào <strong>{activeUser.displayName}</strong>. Mật khẩu tạm thời chỉ dùng cho
+              lần đăng nhập đầu tiên. Vui lòng đặt mật khẩu mới (tối thiểu 8 ký tự và khác mật khẩu
+              tạm thời) để tiếp tục sử dụng hệ thống.
             </p>
           </div>
 
           <div>
             <FieldLabel required>Mật khẩu mới (tối thiểu 8 ký tự)</FieldLabel>
-            <input
-              type="password"
-              required
-              minLength={8}
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-              placeholder="Nhập mật khẩu mới..."
-              className={inputCls}
-              autoFocus
-            />
+            <div className="relative">
+              <input
+                type={showPwd ? 'text' : 'password'}
+                required
+                minLength={8}
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                placeholder="Nhập mật khẩu mới..."
+                className={`${inputCls} pr-10`}
+                autoComplete="new-password"
+                autoFocus
+              />
+              <button
+                type="button"
+                onClick={() => setShowPwd((v) => !v)}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                aria-label="Hiện hoặc ẩn mật khẩu"
+              >
+                {showPwd ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
           </div>
 
           <div>
             <FieldLabel required>Xác nhận mật khẩu mới</FieldLabel>
             <input
-              type="password"
+              type={showPwd ? 'text' : 'password'}
               required
               minLength={8}
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
               placeholder="Nhập lại mật khẩu mới..."
               className={inputCls}
+              autoComplete="new-password"
             />
           </div>
 

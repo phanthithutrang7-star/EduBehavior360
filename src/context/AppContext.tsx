@@ -104,6 +104,7 @@ interface AppContextValue {
   authReady: boolean;
   authToken: string | null;
   adminClaimed: boolean;
+  hasEnvTeacherPassword: boolean;
   firebaseUser: FirebaseUser | null;
   activeUser: ActiveUser | null;
   isFirestoreSynced: boolean;
@@ -197,7 +198,18 @@ interface AppContextValue {
   bulkImportStudents: (rows: Omit<Student, 'id'>[]) => Promise<number>;
   deleteStudent: (studentId: string) => Promise<void>;
   saveClassRoom: (cls: Omit<ClassRoom, 'id'> & { id?: string }) => Promise<void>;
-  saveTeacher: (tch: Omit<Teacher, 'id'> & { id?: string }) => Promise<void>;
+  saveTeacher: (
+    tch: Omit<Teacher, 'id'> & { id?: string },
+    accountOptions?: {
+      autoProvisionAccount?: boolean;
+      initialPassword?: string;
+    },
+  ) => Promise<{
+    ok: boolean;
+    error?: string;
+    createdUsername?: string;
+    syncedAccount?: boolean;
+  }>;
   saveUserAccount: (
     usr: Omit<UserAccount, 'id'> & { id?: string; initialPassword?: string },
   ) => Promise<{ ok: boolean; error?: string }>;
@@ -254,6 +266,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [authReady, setAuthReady] = useState(false);
   const [authToken, setAuthToken] = useState<string | null>(null);
   const [adminClaimed, setAdminClaimed] = useState(false);
+  const [hasEnvTeacherPassword, setHasEnvTeacherPassword] = useState(false);
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
   const [activeUser, setActiveUser] = useState<ActiveUser | null>(null);
   const [firestoreConnected, setFirestoreConnected] = useState(true);
@@ -291,15 +304,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }, 4200);
   };
 
+  const parseJsonSafe = async <T,>(res: Response): Promise<T | null> => {
+    const ct = res.headers.get('content-type') || '';
+    if (!ct.includes('application/json')) return null;
+    try {
+      return (await res.json()) as T;
+    } catch {
+      return null;
+    }
+  };
+
   useEffect(() => {
     testConnection().then((ok) => setFirestoreConnected(ok));
     fetch('/api/auth/bootstrap-status')
-      .then((res) => res.json())
-      .then((data: { adminClaimed?: boolean }) => {
-        setAdminClaimed(Boolean(data.adminClaimed));
+      .then((res) =>
+        parseJsonSafe<{ adminClaimed?: boolean; hasEnvTeacherPassword?: boolean }>(res),
+      )
+      .then((data) => {
+        setAdminClaimed(Boolean(data?.adminClaimed));
+        setHasEnvTeacherPassword(Boolean(data?.hasEnvTeacherPassword));
       })
       .catch(() => {
         setAdminClaimed(false);
+        setHasEnvTeacherPassword(false);
       })
       .finally(() => {
         setAuthReady(true);
@@ -315,8 +342,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         headers: { Authorization: `Bearer ${tok}` },
       });
       if (!res.ok) return;
-      const data = (await res.json()) as { users?: UserAccount[] };
-      if (Array.isArray(data.users)) {
+      const data = await parseJsonSafe<{ users?: UserAccount[] }>(res);
+      if (Array.isArray(data?.users)) {
         setUsers(data.users);
       }
     } catch (err) {
@@ -700,7 +727,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-      const data = (await res.json()) as { token?: string; user?: UserAccount; error?: string };
+      const data = await parseJsonSafe<{ token?: string; user?: UserAccount; error?: string }>(res);
+      if (!data) {
+        return {
+          ok: false,
+          error: `Máy chủ xác thực không phản hồi JSON (HTTP ${res.status}). Vui lòng kiểm tra lại cấu hình triển khai API.`,
+        };
+      }
       if (!res.ok || !data.token || !data.user) {
         return { ok: false, error: data.error || 'Không thể khởi tạo tài khoản Quản trị.' };
       }
@@ -724,7 +757,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ role, username, password }),
       });
-      const data = (await res.json()) as { token?: string; user?: UserAccount; error?: string };
+      const data = await parseJsonSafe<{ token?: string; user?: UserAccount; error?: string }>(res);
+      if (!data) {
+        return {
+          ok: false,
+          error: `Máy chủ xác thực không phản hồi JSON (HTTP ${res.status}). Vui lòng kiểm tra lại cấu hình triển khai API.`,
+        };
+      }
       if (!res.ok || !data.token || !data.user) {
         return { ok: false, error: data.error || 'Đăng nhập thất bại.' };
       }
@@ -1467,37 +1506,116 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     addToast('success', isCreate ? `Đã tạo ${full.name}.` : `Đã cập nhật ${full.name}.`);
   };
 
-  const saveTeacher: AppContextValue['saveTeacher'] = async (tch) => {
+  const saveTeacher: AppContextValue['saveTeacher'] = async (tch, accountOptions) => {
     const isCreate = !tch.id;
     const id = tch.id || makeId('tch');
-    const full: Teacher = { ...tch, id, isDemo: !canPersistToFirestore };
-    setTeachers((prev) => (isCreate ? [full, ...prev] : prev.map((t) => (t.id === id ? full : t))));
-    // Also keep user account assignedClassIds / homeroomClassId synced if userId matches
-    if (full.userId) {
-      setUsers((prev) =>
-        prev.map((u) =>
-          u.uid === full.userId
-            ? {
-                ...u,
-                subject: full.subject,
-                homeroomClassId: full.homeroomClassId,
-                assignedClassIds: full.assignedClassIds,
-              }
-            : u,
-        ),
-      );
+    const derivedUsername = tch.code
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9._@-]/g, '')
+      .slice(0, 80);
+
+    const existingAccount = users.find(
+      (u) =>
+        (tch.userId && (u.uid === tch.userId || u.id === tch.userId)) ||
+        (derivedUsername && u.username?.toLowerCase() === derivedUsername),
+    );
+
+    let linkedUserId = tch.userId || existingAccount?.uid;
+    let createdUsername: string | undefined;
+    let syncedAccount = false;
+
+    const shouldSyncOrProvision =
+      Boolean(authToken && activeUser?.role === 'ADMIN') &&
+      (Boolean(existingAccount) || accountOptions?.autoProvisionAccount !== false);
+
+    if (shouldSyncOrProvision && authToken) {
+      if (!derivedUsername || derivedUsername.length < 3) {
+        const errMsg = 'Mã giáo viên cần ít nhất 3 ký tự hợp lệ (chữ/số) để tự tạo tên đăng nhập.';
+        addToast('error', errMsg);
+        return { ok: false, error: errMsg };
+      }
+
+      try {
+        const res = await fetch('/api/auth/users', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${authToken}`,
+          },
+          body: JSON.stringify({
+            id: existingAccount?.id,
+            username: derivedUsername,
+            displayName: tch.fullName.trim(),
+            email: (tch.email || existingAccount?.email || '').trim(),
+            role: tch.role,
+            homeroomClassId: tch.role === 'GVCN' ? tch.homeroomClassId : undefined,
+            assignedClassIds: tch.role === 'GVBM' ? tch.assignedClassIds || [] : undefined,
+            subject: tch.subject.trim(),
+            status: tch.status === 'ACTIVE' ? 'ACTIVE' : 'LOCKED',
+            initialPassword: existingAccount ? undefined : accountOptions?.initialPassword || undefined,
+          }),
+        });
+        const data = await parseJsonSafe<{ user?: UserAccount; error?: string }>(res);
+        if (!res.ok || !data?.user) {
+          const errMsg =
+            data?.error || 'Không thể tự động tạo/đồng bộ tài khoản đăng nhập cho giáo viên.';
+          addToast('error', errMsg);
+          return { ok: false, error: errMsg };
+        }
+        const savedAcc = data.user;
+        linkedUserId = savedAcc.uid;
+        syncedAccount = true;
+        if (!existingAccount) {
+          createdUsername = savedAcc.username;
+        }
+        setUsers((prev) =>
+          existingAccount
+            ? prev.map((u) => (u.id === savedAcc.id ? savedAcc : u))
+            : [savedAcc, ...prev],
+        );
+      } catch {
+        const errMsg = 'Lỗi kết nối máy chủ khi tạo tài khoản giáo viên.';
+        addToast('error', errMsg);
+        return { ok: false, error: errMsg };
+      }
     }
+
+    const full: Teacher = {
+      ...tch,
+      id,
+      userId: linkedUserId,
+      isDemo: !canPersistToFirestore,
+    };
+    setTeachers((prev) => (isCreate ? [full, ...prev] : prev.map((t) => (t.id === id ? full : t))));
+
     const { id: _id, email: _email, ...fsData } = full;
     await persistDoc('teachers', id, fsData as unknown as Record<string, unknown>, isCreate);
     await writeAuditLog({
-      action: isCreate ? 'CREATE_TEACHER' : 'UPDATE_TEACHER',
+      action: createdUsername
+        ? 'CREATE_TEACHER_WITH_ACCOUNT'
+        : isCreate
+          ? 'CREATE_TEACHER'
+          : 'UPDATE_TEACHER',
       objectType: 'teachers',
       objectId: id,
-      objectLabel: full.fullName,
-      afterSummary: `${full.role} · Môn ${full.subject} · ${full.assignedClassIds?.length ?? 0} lớp phụ trách`,
+      objectLabel: createdUsername ? `${full.fullName} (TK: ${createdUsername})` : full.fullName,
+      afterSummary: `${full.role} · Môn ${full.subject} · ${full.assignedClassIds?.length ?? 0} lớp phụ trách${
+        createdUsername ? ` · Tự động tạo TK "${createdUsername}" (buộc đổi MK lần đầu)` : ''
+      }`,
       reason: 'Phân công giáo viên GVCN/GVBM',
     });
-    addToast('success', `Đã lưu phân công giáo viên ${full.fullName}.`);
+
+    if (createdUsername) {
+      addToast(
+        'success',
+        `Đã lưu GV ${full.fullName} & tự động tạo tài khoản "${createdUsername}" (yêu cầu đổi MK lần đầu).`,
+      );
+    } else {
+      addToast('success', `Đã lưu phân công giáo viên ${full.fullName}.`);
+    }
+
+    return { ok: true, createdUsername, syncedAccount };
   };
 
   const saveUserAccount: AppContextValue['saveUserAccount'] = async (usr) => {
@@ -1514,9 +1632,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         },
         body: JSON.stringify(usr),
       });
-      const data = (await res.json()) as { user?: UserAccount; error?: string };
-      if (!res.ok || !data.user) {
-        const errMsg = data.error || 'Không thể lưu tài khoản.';
+      const data = await parseJsonSafe<{ user?: UserAccount; error?: string }>(res);
+      if (!res.ok || !data?.user) {
+        const errMsg = data?.error || 'Không thể lưu tài khoản.';
         addToast('error', errMsg);
         return { ok: false, error: errMsg };
       }
@@ -1562,9 +1680,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         },
         body: JSON.stringify({ newTemporaryPassword }),
       });
-      const data = (await res.json()) as { user?: UserAccount; error?: string };
-      if (!res.ok || !data.user) {
-        const errMsg = data.error || 'Không thể cấp lại mật khẩu.';
+      const data = await parseJsonSafe<{ user?: UserAccount; error?: string }>(res);
+      if (!res.ok || !data?.user) {
+        const errMsg = data?.error || 'Không thể cấp lại mật khẩu.';
         addToast('error', errMsg);
         return { ok: false, error: errMsg };
       }
@@ -1603,9 +1721,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         },
         body: JSON.stringify({ newPassword }),
       });
-      const data = (await res.json()) as { user?: UserAccount; error?: string };
-      if (!res.ok || !data.user) {
-        return { ok: false, error: data.error || 'Không thể cập nhật mật khẩu mới.' };
+      const data = await parseJsonSafe<{ user?: UserAccount; error?: string }>(res);
+      if (!res.ok || !data?.user) {
+        return { ok: false, error: data?.error || 'Không thể cập nhật mật khẩu mới.' };
       }
       setActiveUser((prev) => (prev ? { ...prev, mustChangePassword: false } : null));
       setUsers((prev) =>
@@ -1863,6 +1981,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         authReady,
         authToken,
         adminClaimed,
+        hasEnvTeacherPassword,
         firebaseUser,
         activeUser,
         isFirestoreSynced,

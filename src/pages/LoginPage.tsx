@@ -195,28 +195,32 @@ export const LoginPage: React.FC = () => {
     <div className="min-h-screen w-full flex flex-col lg:flex-row bg-[#F7FAFF] overflow-x-hidden">
       {/* LEFT HERO PANEL (~57% on desktop) */}
       <section className="relative lg:w-[56.8%] min-h-[540px] lg:min-h-screen flex flex-col justify-between overflow-hidden bg-gradient-to-b from-[#E5F4FF] via-[#7CC0F8] to-[#063B9A]">
-        {/* Crisp cropped FPT SCHOOLS campus building + sky + foliage on the upper-right */}
+        {/* Crisp cropped FPT SCHOOLS campus building + sky + foliage (strictly text-free region) */}
         <div
-          className="pointer-events-none absolute top-0 right-0 w-[62%] sm:w-[56%] lg:w-[55%] h-[78%] overflow-hidden"
+          className="pointer-events-none absolute top-0 right-0 w-[44%] sm:w-[41%] lg:w-[39%] h-[62%] overflow-hidden"
           aria-hidden="true"
+          style={{
+            maskImage:
+              'linear-gradient(90deg, transparent 0%, rgba(0,0,0,0.45) 16%, black 34%, black 100%)',
+            WebkitMaskImage:
+              'linear-gradient(90deg, transparent 0%, rgba(0,0,0,0.45) 16%, black 34%, black 100%)',
+          }}
         >
-          <img
-            src={CAMPUS_MOCKUP_ASSET}
-            alt="Khuôn viên trường FPT Schools"
-            referrerPolicy="no-referrer"
-            className="absolute top-0 right-0 h-[136%] w-auto max-w-none select-none"
-            style={{ transform: 'translateX(43.3%)' }}
-          />
-          {/* Feather left edge of the campus photo smoothly into the sky (top) and royal blue hero (mid/bottom) */}
           <div
-            className="absolute inset-0"
+            className="relative w-full h-full"
             style={{
-              background:
-                'linear-gradient(90deg, #DDF0FF 0%, rgba(221,240,255,0.68) 14%, rgba(221,240,255,0) 32%)',
-              maskImage: 'linear-gradient(180deg, black 0%, black 30%, transparent 52%)',
-              WebkitMaskImage: 'linear-gradient(180deg, black 0%, black 30%, transparent 52%)',
+              maskImage: 'linear-gradient(180deg, black 0%, black 70%, transparent 98%)',
+              WebkitMaskImage: 'linear-gradient(180deg, black 0%, black 70%, transparent 98%)',
             }}
-          />
+          >
+            <img
+              src={CAMPUS_MOCKUP_ASSET}
+              alt="Khuôn viên trường FPT Schools"
+              referrerPolicy="no-referrer"
+              className="absolute top-0 right-0 w-[475%] h-auto max-w-none select-none"
+              style={{ transform: 'translateX(43.3%)' }}
+            />
+          </div>
         </div>
 
         {/* Rich Royal Cobalt Blue Hero Scrim sweeping from left & bottom for razor-sharp white/orange legibility */}
@@ -225,24 +229,24 @@ export const LoginPage: React.FC = () => {
           aria-hidden="true"
           style={{
             background:
-              'radial-gradient(ellipse 82% 68% at 18% 58%, rgba(0, 62, 158, 0.96) 0%, rgba(4, 71, 173, 0.91) 46%, rgba(8, 86, 196, 0.52) 72%, rgba(8, 86, 196, 0) 100%)',
+              'radial-gradient(ellipse 84% 70% at 18% 58%, rgba(0, 62, 158, 0.98) 0%, rgba(4, 71, 173, 0.94) 48%, rgba(8, 86, 196, 0.56) 72%, rgba(8, 86, 196, 0) 100%)',
           }}
         />
         <div
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-[44%]"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-[46%]"
           aria-hidden="true"
           style={{
             background:
-              'linear-gradient(180deg, rgba(4,62,155,0) 0%, rgba(4,62,155,0.88) 42%, rgba(3,53,138,0.98) 100%)',
+              'linear-gradient(180deg, rgba(4,62,155,0) 0%, rgba(4,62,155,0.92) 38%, rgba(3,53,138,0.99) 100%)',
           }}
         />
         {/* Subtle bright sky haze at top-left behind FPT SCHOOLS | EduBehavior 360 logos */}
         <div
-          className="pointer-events-none absolute top-0 left-0 w-[72%] h-[28%]"
+          className="pointer-events-none absolute top-0 left-0 w-[70%] h-[28%]"
           aria-hidden="true"
           style={{
             background:
-              'radial-gradient(ellipse 95% 85% at 22% 14%, rgba(242, 249, 255, 0.96) 0%, rgba(222, 240, 255, 0.85) 55%, rgba(222, 240, 255, 0) 100%)',
+              'radial-gradient(ellipse 95% 85% at 22% 14%, rgba(242, 249, 255, 0.98) 0%, rgba(222, 240, 255, 0.88) 55%, rgba(222, 240, 255, 0) 100%)',
           }}
         />
 

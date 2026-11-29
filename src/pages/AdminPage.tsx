@@ -8,10 +8,12 @@ import {
   KeyRound,
   Lock,
   Plus,
+  RefreshCw,
   Save,
   Search,
   ShieldCheck,
   Unlock,
+  UserPlus,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import {
@@ -57,6 +59,7 @@ export const AdminPage: React.FC<{ section: AdminSection }> = ({ section }) => {
     auditLogs,
     settings,
     activeUser,
+    hasEnvTeacherPassword,
     saveTeacher,
     saveUserAccount,
     resetUserPassword,
@@ -67,9 +70,21 @@ export const AdminPage: React.FC<{ section: AdminSection }> = ({ section }) => {
 
   const [search, setSearch] = useState('');
 
-  // Teacher modal
+  // Teacher modal & auto account provisioning (session-only temporary password, never stored in localStorage)
   const [tchOpen, setTchOpen] = useState(false);
   const [tchForm, setTchForm] = useState<Partial<Teacher>>({});
+  const [tchAutoAccount, setTchAutoAccount] = useState(true);
+  const [tchBatchPassword, setTchBatchPassword] = useState('');
+  const [tchModalPassword, setTchModalPassword] = useState('');
+  const [showTchBatchPwd, setShowTchBatchPwd] = useState(false);
+  const [showTchModalPwd, setShowTchModalPwd] = useState(false);
+  const [tchError, setTchError] = useState('');
+  const [tchSaving, setTchSaving] = useState(false);
+  const [lastProvisionedNotice, setLastProvisionedNotice] = useState<{
+    fullName: string;
+    username: string;
+    role: Teacher['role'];
+  } | null>(null);
 
   // User modal
   const [usrOpen, setUsrOpen] = useState(false);
@@ -122,6 +137,20 @@ export const AdminPage: React.FC<{ section: AdminSection }> = ({ section }) => {
     return cur.includes(classId) ? cur.filter((id) => id !== classId) : [...cur, classId];
   };
 
+  const generateSecureTempPassword = (length = 8): string => {
+    const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+    const bytes = new Uint8Array(length);
+    window.crypto.getRandomValues(bytes);
+    return Array.from(bytes, (b) => alphabet[b % alphabet.length]).join('');
+  };
+
+  const normalizeCodeToUsername = (code: string | undefined): string =>
+    (code || '')
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9._@-]/g, '')
+      .slice(0, 80);
+
   // =========================================================================
   // 1. TEACHERS MANAGEMENT (GVCN / GVBM / BGH / ADMIN)
   // =========================================================================
@@ -133,32 +162,127 @@ export const AdminPage: React.FC<{ section: AdminSection }> = ({ section }) => {
         t.subject.toLowerCase().includes(search.toLowerCase()) ||
         t.code.toLowerCase().includes(search.toLowerCase()),
     );
+
+    const findLinkedAccount = (t: Partial<Teacher>): UserAccount | undefined => {
+      const uname = normalizeCodeToUsername(t.code);
+      return users.find(
+        (u) =>
+          (t.userId && (u.uid === t.userId || u.id === t.userId)) ||
+          (uname && u.username?.toLowerCase() === uname),
+      );
+    };
+
+    const modalLinkedAccount = findLinkedAccount(tchForm);
+    const derivedModalUsername = normalizeCodeToUsername(tchForm.code);
+
+    const openTeacherModal = (teacher?: Teacher) => {
+      if (teacher) {
+        setTchForm({ ...teacher });
+      } else {
+        const nextNum = String(teachers.length + 1).padStart(3, '0');
+        setTchForm({
+          code: `GV${nextNum}`,
+          fullName: '',
+          role: 'GVBM',
+          subject: '',
+          assignedClassIds: [],
+          status: 'ACTIVE',
+        });
+      }
+      setTchAutoAccount(true);
+      setTchModalPassword(tchBatchPassword);
+      setShowTchModalPwd(false);
+      setTchError('');
+      setTchOpen(true);
+    };
+
     return (
       <div className="space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h1 className="text-2xl font-extrabold text-[#172B4D]">Quản lý Giáo viên & Phân công</h1>
             <p className="text-sm text-slate-500 mt-0.5">
-              Phân công GVCN theo lớp và phân công các lớp giảng dạy cho GVBM (cấp THCS & THPT).
+              Phân công GVCN/GVBM và tự động tạo tài khoản đăng nhập bằng Mã GV (bắt buộc đổi mật khẩu ở lần đầu).
             </p>
           </div>
-          <Button
-            onClick={() => {
-              setTchForm({
-                code: `GV00${teachers.length + 1}`,
-                fullName: '',
-                role: 'GVBM',
-                subject: '',
-                assignedClassIds: [],
-                status: 'ACTIVE',
-              });
-              setTchOpen(true);
-            }}
-          >
+          <Button onClick={() => openTeacherModal()}>
             <Plus className="w-4 h-4" />
             Thêm giáo viên
           </Button>
         </div>
+
+        {/* Session Onboarding Temporary Password Bar (stored in Admin memory only, never hardcoded) */}
+        <Card padding="sm" className="bg-[#F8FBFF] border border-blue-100">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5">
+              <KeyRound className="w-4 h-4 text-[#2563EB] shrink-0 mt-0.5" />
+              <div className="text-xs text-[#172B4D]">
+                <p className="font-bold">
+                  Tự động tạo tài khoản đăng nhập bằng Mã GV (VD: <span className="font-mono">GV007</span> → <span className="font-mono">gv007</span>)
+                </p>
+                <p className="text-slate-600 mt-0.5">
+                  {hasEnvTeacherPassword
+                    ? 'Máy chủ đã cấu hình sẵn mật khẩu khởi tạo GV (TEACHER_INITIAL_PASSWORD). Bạn vẫn có thể nhập mật khẩu tạm thời riêng cho phiên này bên phải.'
+                    : 'Nhập mật khẩu tạm thời cho phiên tạo giáo viên này (tối thiểu 6 ký tự). Khi giáo viên đăng nhập lần đầu sẽ bắt buộc đổi sang mật khẩu cá nhân mới.'}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <div className="relative w-52">
+                <input
+                  type={showTchBatchPwd ? 'text' : 'password'}
+                  value={tchBatchPassword}
+                  onChange={(e) => setTchBatchPassword(e.target.value)}
+                  placeholder="MK tạm thời cho phiên này..."
+                  className={`${inputCls} pr-9 text-xs py-2`}
+                  autoComplete="new-password"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowTchBatchPwd((v) => !v)}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                  aria-label="Hiện hoặc ẩn mật khẩu tạm thời"
+                >
+                  {showTchBatchPwd ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setTchBatchPassword(generateSecureTempPassword(8));
+                  setShowTchBatchPwd(true);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-[#172B4D] cursor-pointer whitespace-nowrap"
+                title="Sinh mật khẩu tạm thời ngẫu nhiên an toàn"
+              >
+                <RefreshCw className="w-3.5 h-3.5 text-[#2563EB]" />
+                Tạo ngẫu nhiên
+              </button>
+            </div>
+          </div>
+        </Card>
+
+        {lastProvisionedNotice && (
+          <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-start gap-2.5">
+              <ShieldCheck className="w-4 h-4 text-[#16A34A] shrink-0 mt-0.5" />
+              <p className="leading-relaxed">
+                Đã tự động tạo tài khoản cho <strong>{lastProvisionedNotice.fullName}</strong>: tên đăng nhập{' '}
+                <strong className="font-mono px-1.5 py-0.5 rounded bg-white border border-emerald-200">
+                  {lastProvisionedNotice.username}
+                </strong>{' '}
+                (vai trò <strong>{ROLE_LABELS[lastProvisionedNotice.role]}</strong>). Giáo viên sẽ bắt buộc đổi sang mật khẩu riêng ở lần đăng nhập đầu tiên.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setLastProvisionedNotice(null)}
+              className="text-xs font-bold text-emerald-700 hover:underline self-end sm:self-center cursor-pointer shrink-0"
+            >
+              Đóng
+            </button>
+          </div>
+        )}
 
         <Card padding="sm">
           <div className="relative max-w-md">
@@ -180,6 +304,7 @@ export const AdminPage: React.FC<{ section: AdminSection }> = ({ section }) => {
                 <tr className="border-b border-slate-100 text-[11px] font-semibold text-slate-500 bg-slate-50/70">
                   <th className="py-3 px-4">Mã GV</th>
                   <th className="py-3 px-4">Họ và tên</th>
+                  <th className="py-3 px-4">Tài khoản đăng nhập</th>
                   <th className="py-3 px-4">Vai trò</th>
                   <th className="py-3 px-4">Bộ môn</th>
                   <th className="py-3 px-4">Lớp CN / Lớp giảng dạy</th>
@@ -192,10 +317,40 @@ export const AdminPage: React.FC<{ section: AdminSection }> = ({ section }) => {
                   const assignedLabels = (t.assignedClassIds || [])
                     .map((cid) => classes.find((c) => c.id === cid)?.code)
                     .filter(Boolean);
+                  const linkedAcc = findLinkedAccount(t);
+                  const expectedUsername = normalizeCodeToUsername(t.code);
+
                   return (
                     <tr key={t.id} className="hover:bg-slate-50/70">
                       <td className="py-3 px-4 font-mono text-xs font-bold">{t.code}</td>
                       <td className="py-3 px-4 font-semibold text-[#172B4D]">{t.fullName}</td>
+                      <td className="py-3 px-4 text-xs">
+                        {linkedAcc ? (
+                          <div className="flex flex-col gap-0.5">
+                            <span className="font-mono font-bold text-[#172B4D]">
+                              {linkedAcc.username}
+                            </span>
+                            <span
+                              className={`text-[10.5px] font-semibold ${
+                                linkedAcc.mustChangePassword ? 'text-amber-700' : 'text-[#16A34A]'
+                              }`}
+                            >
+                              {linkedAcc.mustChangePassword
+                                ? 'Chờ đổi MK lần đầu'
+                                : 'Đã kích hoạt'}
+                            </span>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => openTeacherModal(t)}
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#2563EB] hover:underline cursor-pointer"
+                          >
+                            <UserPlus className="w-3.5 h-3.5" />
+                            Tạo TK ({expectedUsername || 'mã GV'})
+                          </button>
+                        )}
+                      </td>
                       <td className="py-3 px-4 text-xs font-bold text-[#2563EB]">{t.role}</td>
                       <td className="py-3 px-4 text-slate-600">{t.subject}</td>
                       <td className="py-3 px-4 text-xs text-slate-600">
@@ -214,10 +369,7 @@ export const AdminPage: React.FC<{ section: AdminSection }> = ({ section }) => {
                       <td className="py-3 px-4 text-right">
                         <button
                           type="button"
-                          onClick={() => {
-                            setTchForm({ ...t });
-                            setTchOpen(true);
-                          }}
+                          onClick={() => openTeacherModal(t)}
                           className="text-xs font-semibold text-[#3B82F6] hover:underline cursor-pointer"
                         >
                           Phân công / Sửa
@@ -240,24 +392,71 @@ export const AdminPage: React.FC<{ section: AdminSection }> = ({ section }) => {
           <form
             onSubmit={async (e) => {
               e.preventDefault();
-              if (!tchForm.code || !tchForm.fullName || !tchForm.subject) return;
+              setTchError('');
+              if (!tchForm.code?.trim() || !tchForm.fullName?.trim() || !tchForm.subject?.trim()) {
+                setTchError('Vui lòng nhập đầy đủ Mã giáo viên, Họ tên và Môn giảng dạy.');
+                return;
+              }
+
+              const willCreateAccount = !modalLinkedAccount && tchAutoAccount;
+              const effectivePwd = tchModalPassword.trim();
+              if (willCreateAccount && !hasEnvTeacherPassword && effectivePwd.length < 6) {
+                setTchError(
+                  'Vui lòng nhập mật khẩu tạm thời (tối thiểu 6 ký tự) hoặc bấm "Tạo ngẫu nhiên" để tự tạo tài khoản cho giáo viên.',
+                );
+                return;
+              }
+
               const cls = classes.find((c) => c.id === tchForm.homeroomClassId);
-              await saveTeacher({
-                id: tchForm.id,
-                code: tchForm.code,
-                fullName: tchForm.fullName,
-                role: tchForm.role || 'GVBM',
-                subject: tchForm.subject,
-                homeroomClassId: cls?.id,
-                homeroomClassName: cls?.code,
-                assignedClassIds: tchForm.assignedClassIds || [],
-                userId: tchForm.userId,
-                status: tchForm.status || 'ACTIVE',
-              });
+              setTchSaving(true);
+              const res = await saveTeacher(
+                {
+                  id: tchForm.id,
+                  code: tchForm.code.trim(),
+                  fullName: tchForm.fullName.trim(),
+                  role: tchForm.role || 'GVBM',
+                  subject: tchForm.subject.trim(),
+                  homeroomClassId: cls?.id,
+                  homeroomClassName: cls?.code,
+                  assignedClassIds: tchForm.assignedClassIds || [],
+                  userId: tchForm.userId,
+                  status: tchForm.status || 'ACTIVE',
+                },
+                {
+                  autoProvisionAccount: tchAutoAccount,
+                  initialPassword: effectivePwd || undefined,
+                },
+              );
+              setTchSaving(false);
+
+              if (!res.ok) {
+                setTchError(res.error || 'Không thể lưu giáo viên.');
+                return;
+              }
+
+              if (effectivePwd && !tchBatchPassword) {
+                setTchBatchPassword(effectivePwd);
+              }
+
+              if (res.createdUsername) {
+                setLastProvisionedNotice({
+                  fullName: tchForm.fullName.trim(),
+                  username: res.createdUsername,
+                  role: tchForm.role || 'GVBM',
+                });
+              }
+
               setTchOpen(false);
             }}
             className="space-y-4"
           >
+            {tchError && (
+              <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{tchError}</span>
+              </div>
+            )}
+
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <FieldLabel required>Mã giáo viên</FieldLabel>
@@ -265,7 +464,8 @@ export const AdminPage: React.FC<{ section: AdminSection }> = ({ section }) => {
                   required
                   value={tchForm.code || ''}
                   onChange={(e) => setTchForm((p) => ({ ...p, code: e.target.value }))}
-                  className={inputCls}
+                  placeholder="VD: GV007"
+                  className={`${inputCls} font-mono`}
                 />
               </div>
               <div>
@@ -290,6 +490,7 @@ export const AdminPage: React.FC<{ section: AdminSection }> = ({ section }) => {
                 required
                 value={tchForm.fullName || ''}
                 onChange={(e) => setTchForm((p) => ({ ...p, fullName: e.target.value }))}
+                placeholder="VD: Thầy Nguyễn Văn Minh"
                 className={inputCls}
               />
             </div>
@@ -300,6 +501,7 @@ export const AdminPage: React.FC<{ section: AdminSection }> = ({ section }) => {
                   required
                   value={tchForm.subject || ''}
                   onChange={(e) => setTchForm((p) => ({ ...p, subject: e.target.value }))}
+                  placeholder="VD: Toán học, Ngữ văn..."
                   className={inputCls}
                 />
               </div>
@@ -322,7 +524,7 @@ export const AdminPage: React.FC<{ section: AdminSection }> = ({ section }) => {
 
             <div>
               <FieldLabel>Các lớp phân công giảng dạy (GVBM)</FieldLabel>
-              <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 p-3 rounded-xl border border-slate-200 bg-slate-50/70 max-h-40 overflow-y-auto">
+              <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 p-3 rounded-xl border border-slate-200 bg-slate-50/70 max-h-36 overflow-y-auto">
                 {classes.map((c) => {
                   const checked = (tchForm.assignedClassIds || []).includes(c.id);
                   return (
@@ -351,11 +553,102 @@ export const AdminPage: React.FC<{ section: AdminSection }> = ({ section }) => {
               </div>
             </div>
 
+            {/* Automatic Login Account Provisioning Box */}
+            <div className="p-3.5 rounded-xl bg-[#F8FBFF] border border-blue-200/70 space-y-3">
+              {modalLinkedAccount ? (
+                <div className="flex items-start gap-2 text-xs text-[#172B4D]">
+                  <ShieldCheck className="w-4 h-4 text-[#16A34A] shrink-0 mt-0.5" />
+                  <div>
+                    <p className="font-bold">
+                      Đã liên kết tài khoản đăng nhập:{' '}
+                      <span className="font-mono text-[#2563EB]">{modalLinkedAccount.username}</span>
+                    </p>
+                    <p className="text-slate-500 mt-0.5">
+                      Mọi thay đổi vai trò, môn học và lớp phân công sẽ tự động đồng bộ sang tài khoản này.
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <label className="flex items-start gap-2.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={tchAutoAccount}
+                      onChange={(e) => setTchAutoAccount(e.target.checked)}
+                      className="mt-0.5"
+                    />
+                    <div className="text-xs text-[#172B4D]">
+                      <span className="font-bold">
+                        Tự động tạo tài khoản đăng nhập theo Mã GV:{' '}
+                        <span className="font-mono text-[#2563EB]">
+                          {derivedModalUsername || '(nhập Mã GV)'}
+                        </span>
+                      </span>
+                      <p className="text-slate-500 mt-0.5">
+                        Giáo viên sẽ bắt buộc đổi sang mật khẩu cá nhân ngay ở lần đăng nhập đầu tiên.
+                      </p>
+                    </div>
+                  </label>
+
+                  {tchAutoAccount && (
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <FieldLabel required={!hasEnvTeacherPassword}>
+                          Mật khẩu tạm thời ban đầu (tối thiểu 6 ký tự)
+                        </FieldLabel>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTchModalPassword(generateSecureTempPassword(8));
+                            setShowTchModalPwd(true);
+                          }}
+                          className="text-[11px] font-semibold text-[#2563EB] hover:underline cursor-pointer inline-flex items-center gap-1"
+                        >
+                          <RefreshCw className="w-3 h-3" />
+                          Tạo ngẫu nhiên
+                        </button>
+                      </div>
+                      <div className="relative">
+                        <input
+                          type={showTchModalPwd ? 'text' : 'password'}
+                          required={!hasEnvTeacherPassword}
+                          minLength={6}
+                          value={tchModalPassword}
+                          onChange={(e) => setTchModalPassword(e.target.value)}
+                          placeholder={
+                            hasEnvTeacherPassword
+                              ? 'Để trống để dùng MK khởi tạo từ biến môi trường...'
+                              : 'Nhập mật khẩu tạm thời bàn giao cho GV...'
+                          }
+                          className={`${inputCls} pr-10 bg-white`}
+                          autoComplete="new-password"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowTchModalPwd((v) => !v)}
+                          className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                          aria-label="Hiện hoặc ẩn mật khẩu"
+                        >
+                          {showTchModalPwd ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+
             <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
               <Button type="button" variant="secondary" onClick={() => setTchOpen(false)}>
                 Hủy
               </Button>
-              <Button type="submit">Lưu phân công</Button>
+              <Button type="submit" disabled={tchSaving}>
+                {tchSaving
+                  ? 'Đang lưu...'
+                  : !modalLinkedAccount && tchAutoAccount
+                    ? 'Lưu & Tự động tạo TK'
+                    : 'Lưu phân công'}
+              </Button>
             </div>
           </form>
         </Modal>
