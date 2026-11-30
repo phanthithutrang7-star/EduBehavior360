@@ -228,7 +228,7 @@ interface AppContextValue {
   saveSchoolYear: (sy: Omit<SchoolYear, 'id'> & { id?: string }) => Promise<void>;
   saveViolationCode: (vc: Omit<ViolationCode, 'id'> & { id?: string }) => Promise<void>;
   bulkImportViolationCodes: (rows: Omit<ViolationCode, 'id'>[]) => Promise<number>;
-  resetMonthlyScores: (reason: string) => Promise<void>;
+  resetMonthlyScores: (reason: string, targetMonthKey?: string) => Promise<void>;
   updateAlertStatus: (alertId: string, status: AlertItem['status'], note?: string) => Promise<void>;
   saveIntervention: (item: Omit<InterventionItem, 'id'> & { id?: string }) => Promise<void>;
   saveCommitment: (item: Omit<CommitmentItem, 'id'> & { id?: string }) => Promise<void>;
@@ -274,6 +274,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [authToken, setAuthToken] = useState<string | null>(null);
   const [adminClaimed, setAdminClaimed] = useState(false);
   const [hasEnvTeacherPassword, setHasEnvTeacherPassword] = useState(false);
+  const [isPersistentStorage, setIsPersistentStorage] = useState(true);
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
   const [activeUser, setActiveUser] = useState<ActiveUser | null>(null);
   const [needsWorkspaceChoice, setNeedsWorkspaceChoice] = useState(false);
@@ -282,6 +283,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [isLoadingData, setIsLoadingData] = useState(false);
   const [datastoreReady, setDatastoreReady] = useState(false);
   const datastoreInitPromiseRef = useRef<Promise<void> | null>(null);
+  const ephemeralWarnedRef = useRef(false);
 
   const [currentPage, setCurrentPage] = useState<PageRoute>('dashboard');
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
@@ -322,6 +324,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     auditLogs: AuditLogItem[];
     settings: SystemSetting | null;
     tt22Evaluations: Record<string, StudentTT22Evaluation>;
+    savedByAdmin?: boolean;
+    savedAt?: string;
   }
 
   const readLocalDatastoreBackup = (): DatastorePayload | null => {
@@ -347,6 +351,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [],
         settings: parsed.settings ? { ...DEFAULT_SYSTEM_SETTINGS, ...parsed.settings } : DEFAULT_SYSTEM_SETTINGS,
         tt22Evaluations: parsed.tt22Evaluations && typeof parsed.tt22Evaluations === 'object' ? parsed.tt22Evaluations : {},
+        savedByAdmin: Boolean(parsed.savedByAdmin),
+        savedAt: typeof parsed.savedAt === 'string' ? parsed.savedAt : undefined,
       };
     } catch {
       return null;
@@ -391,17 +397,57 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
       const stateJson = await parseJsonSafe<{
         initialized?: boolean;
+        version?: number;
+        isPersistentStorage?: boolean;
+        autoRolledOver?: boolean;
+        archivedMonths?: string[];
         data?: Partial<DatastorePayload> | null;
       }>(res);
 
-      if (res.ok && stateJson?.initialized && stateJson.data) {
+      const serverPersistent =
+        typeof stateJson?.isPersistentStorage === 'boolean'
+          ? stateJson.isPersistentStorage
+          : isPersistentStorage;
+      if (typeof stateJson?.isPersistentStorage === 'boolean') {
+        setIsPersistentStorage(stateJson.isPersistentStorage);
+      }
+
+      if (role === 'ADMIN' && !serverPersistent && !ephemeralWarnedRef.current) {
+        ephemeralWarnedRef.current = true;
+        addToast(
+          'error',
+          'Vercel chưa kết nối Cơ sở dữ liệu (Storage). Hãy vào Vercel → Storage → kết nối Upstash Redis hoặc Neon Postgres rồi Redeploy để dữ liệu lưu vĩnh viễn.',
+        );
+      }
+
+      const localBackup = role === 'ADMIN' ? readLocalDatastoreBackup() : null;
+      const shouldRestoreAdminBackupOverColdDemo =
+        Boolean(
+          res.ok &&
+            role === 'ADMIN' &&
+            !serverPersistent &&
+            stateJson?.initialized &&
+            stateJson.version === 1 &&
+            localBackup?.savedByAdmin,
+        );
+
+      if (res.ok && stateJson?.initialized && stateJson.data && !shouldRestoreAdminBackupOverColdDemo) {
         applyDatastorePayload(stateJson.data);
         setDatastoreReady(true);
+        if (stateJson.autoRolledOver && Array.isArray(stateJson.archivedMonths) && stateJson.archivedMonths.length > 0) {
+          addToast(
+            'success',
+            `Đã tự động chốt lưu điểm tháng ${stateJson.archivedMonths.join(', ')} và đặt lại toàn bộ học sinh về 100 điểm đầu tháng mới!`,
+          );
+        }
         return;
       }
 
-      if (res.ok && stateJson && !stateJson.initialized && role !== 'PARENT') {
-        const localBackup = readLocalDatastoreBackup();
+      if (
+        res.ok &&
+        stateJson &&
+        ((!stateJson.initialized && role !== 'PARENT') || shouldRestoreAdminBackupOverColdDemo)
+      ) {
         const seedPayload: DatastorePayload = localBackup ?? {
           schoolYears: DEMO_SCHOOL_YEARS,
           classes: DEMO_CLASSES,
@@ -424,7 +470,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             'Content-Type': 'application/json',
             Authorization: `Bearer ${token}`,
           },
-          body: JSON.stringify({ data: seedPayload }),
+          body: JSON.stringify({
+            forceRestore: shouldRestoreAdminBackupOverColdDemo,
+            data: seedPayload,
+          }),
         });
         const seededJson = await parseJsonSafe<{ data?: Partial<DatastorePayload> }>(seedRes);
         if (seedRes.ok && seededJson?.data) {
@@ -463,6 +512,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       auditLogs,
       settings,
       tt22Evaluations,
+      savedByAdmin: true,
+      savedAt: new Date().toISOString(),
     });
   }, [
     datastoreReady,
@@ -504,11 +555,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     testConnection().then((ok) => setFirestoreConnected(ok));
     fetch('/api/auth/bootstrap-status')
       .then((res) =>
-        parseJsonSafe<{ adminClaimed?: boolean; hasEnvTeacherPassword?: boolean }>(res),
+        parseJsonSafe<{
+          adminClaimed?: boolean;
+          hasEnvTeacherPassword?: boolean;
+          isPersistentStorage?: boolean;
+        }>(res),
       )
       .then((data) => {
         setAdminClaimed(Boolean(data?.adminClaimed));
         setHasEnvTeacherPassword(Boolean(data?.hasEnvTeacherPassword));
+        if (typeof data?.isPersistentStorage === 'boolean') {
+          setIsPersistentStorage(data.isPersistentStorage);
+        }
       })
       .catch(() => {
         setAdminClaimed(false);
@@ -2256,11 +2314,45 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return prepared.length;
   };
 
-  const resetMonthlyScores: AppContextValue['resetMonthlyScores'] = async (reason) => {
+  const resetMonthlyScores: AppContextValue['resetMonthlyScores'] = async (reason, targetMonthKey) => {
+    const archiveMonth = targetMonthKey || currentMonthKey;
+    const now = new Date().toISOString();
     const studentScores: Record<string, number> = {};
+    const studentSummaries: Record<
+      string,
+      { score: number; deductedPoints: number; violationCount: number; rankLabel: string }
+    > = {};
+
     students.forEach((s) => {
-      studentScores[s.id] = studentMetricsMap[s.id]?.currentScore ?? 100;
+      if (archiveMonth === currentMonthKey && studentMetricsMap[s.id]) {
+        const m = studentMetricsMap[s.id];
+        studentScores[s.id] = m.currentScore;
+        studentSummaries[s.id] = {
+          score: m.currentScore,
+          deductedPoints: m.deductedThisMonth,
+          violationCount: m.violationCountMonth,
+          rankLabel: m.monthlyRank.label,
+        };
+      } else {
+        const monthRecs = violationRecords.filter(
+          (v) => v.studentId === s.id && v.monthKey === archiveMonth && v.status !== 'CANCELLED',
+        );
+        const deductedPoints = monthRecs.reduce(
+          (sum, v) => sum + (v.pointsDeducted > 0 ? v.pointsDeducted : 0),
+          0,
+        );
+        const score = Math.max(0, 100 - deductedPoints);
+        const rankLabel = evaluateMonthlyRank(score).label;
+        studentScores[s.id] = score;
+        studentSummaries[s.id] = {
+          score,
+          deductedPoints,
+          violationCount: monthRecs.length,
+          rankLabel,
+        };
+      }
     });
+
     if (authToken) {
       try {
         const res = await fetch('/api/data/reset-month', {
@@ -2269,36 +2361,76 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             'Content-Type': 'application/json',
             Authorization: `Bearer ${authToken}`,
           },
-          body: JSON.stringify({ monthKey: currentMonthKey, studentScores }),
+          body: JSON.stringify({ monthKey: archiveMonth, studentScores, studentSummaries }),
         });
         if (!res.ok) {
-          addToast('error', 'Không thể lưu thao tác chuyển tháng lên máy chủ.');
+          addToast('error', 'Không thể lưu thao tác chốt sổ & chuyển tháng lên máy chủ.');
           return;
         }
+        const json = await parseJsonSafe<{
+          students?: Student[];
+          settings?: SystemSetting;
+        }>(res);
+        if (Array.isArray(json?.students)) {
+          setStudents(json.students);
+        }
+        if (json?.settings && typeof json.settings === 'object') {
+          setSettings((prev) => ({ ...prev, ...json.settings, id: 'default' }));
+        }
       } catch {
-        addToast('error', 'Lỗi kết nối máy chủ khi chuyển tháng.');
+        addToast('error', 'Lỗi kết nối máy chủ khi chốt sổ tháng.');
         return;
       }
+    } else {
+      setStudents((prev) =>
+        prev.map((s) => {
+          const sum = studentSummaries[s.id] ?? {
+            score: 100,
+            deductedPoints: 0,
+            violationCount: 0,
+            rankLabel: 'Duy trì, phát huy',
+          };
+          const existing = [...(s.monthlyHistory ?? [])];
+          const idx = existing.findIndex((h) => h.month === archiveMonth);
+          const entry = {
+            month: archiveMonth,
+            score: sum.score,
+            deductedPoints: sum.deductedPoints,
+            violationCount: sum.violationCount,
+            rankLabel: sum.rankLabel,
+            archivedAt: now,
+            resetType: 'MANUAL' as const,
+          };
+          if (idx >= 0) existing[idx] = entry;
+          else existing.push(entry);
+          existing.sort((a, b) => a.month.localeCompare(b.month));
+          return {
+            ...s,
+            previousMonthScore: sum.score,
+            monthlyHistory: existing.slice(-36),
+          };
+        }),
+      );
+      setSettings((prev) => ({
+        ...prev,
+        lastAutoResetMonth: currentMonthKey,
+        lastResetAt: now,
+        lastResetType: 'MANUAL',
+      }));
     }
-    setStudents((prev) =>
-      prev.map((s) => {
-        const curr = studentScores[s.id] ?? 100;
-        const nextHistory = [
-          ...(s.monthlyHistory ?? []),
-          { month: currentMonthKey, score: curr },
-        ].slice(-12);
-        return { ...s, previousMonthScore: curr, monthlyHistory: nextHistory };
-      }),
-    );
+
     await writeAuditLog({
       action: 'MONTHLY_SCORE_RESET',
       objectType: 'system',
-      objectId: currentMonthKey,
-      objectLabel: `Khởi tạo chu kỳ điểm văn minh mới (${currentMonthKey})`,
-      afterSummary: 'Toàn bộ học sinh về 100 điểm văn minh đầu tháng; giữ nguyên toàn bộ lịch sử vi phạm',
+      objectId: archiveMonth,
+      objectLabel: `Chốt sổ lưu trữ điểm tháng ${archiveMonth}`,
+      afterSummary: `Đã chốt & lưu trữ điểm tháng ${archiveMonth} cho ${students.length} học sinh (mùng 01 hàng tháng tự động khởi tạo 100 điểm)`,
       reason,
     });
-    addToast('success', 'Đã hoàn tất chuyển tháng: toàn bộ học sinh bắt đầu tháng mới với 100 điểm văn minh và giữ nguyên lịch sử.');
+    addToast(
+      'success',
+      `Đã chốt và lưu trữ điểm tháng ${archiveMonth} cho toàn bộ ${students.length} học sinh vào Kho lưu trữ từng tháng.`,
+    );
   };
 
   const updateAlertStatus: AppContextValue['updateAlertStatus'] = async (alertId, status, note) => {

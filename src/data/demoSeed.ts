@@ -37,6 +37,8 @@ export const DEFAULT_SYSTEM_SETTINGS: SystemSetting = {
   activeSemester: 'Học kỳ I',
   notificationTemplate:
     'Kính gửi Quý phụ huynh học sinh {studentName} (Lớp {className}), lúc {time} trong giờ {subject}, thầy/cô {teacherName} ghi nhận lỗi {violationCode} – {violationName} (Nhóm {level}, -{points} điểm văn minh; lần thứ {repeatCount} trong tháng). Điểm văn minh hiện tại của em là {remainingScore}/100. Kính mong gia đình phối hợp nhắc nhở để em rèn luyện tốt hơn.',
+  autoResetMonthlyEnabled: true,
+  lastAutoResetMonth: nowMonth,
 };
 
 export const DEMO_USERS: UserAccount[] = [

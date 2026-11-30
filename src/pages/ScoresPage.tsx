@@ -1,7 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  Archive,
   Award,
+  CalendarClock,
+  CheckCircle2,
   ClipboardCheck,
   Download,
   RotateCcw,
@@ -15,12 +18,16 @@ import {
   LEVEL_RANGE_LABELS,
   MONTHLY_RANK_TIERS,
   MonthlyRankKey,
+  MonthlyScoreEntry,
   STUDENT_QUALITIES,
   StudentQuality,
   TT22Rating,
   TT22_RATINGS,
   evaluateMonthlyRank,
+  formatMonthKeyVi,
   getCurrentMonthKey,
+  getNextMonthlyResetDateLabel,
+  getPreviousMonthKey,
 } from '../types';
 import {
   Avatar,
@@ -48,14 +55,19 @@ export const ScoresPage: React.FC = () => {
     activeUser,
     visibleStudents,
     visibleClasses,
+    visibleViolations,
     studentMetricsMap,
     tt22Evaluations,
+    settings,
     navigate,
     resetMonthlyScores,
+    updateSystemSettings,
     saveTT22Evaluation,
     addToast,
   } = useApp();
 
+  const [viewTab, setViewTab] = useState<'current' | 'archive'>('current');
+  const [selectedArchiveMonth, setSelectedArchiveMonth] = useState<string>('ALL');
   const [search, setSearch] = useState('');
   const [eduFilter, setEduFilter] = useState<'ALL' | EducationLevel>('ALL');
   const [gradeFilter, setGradeFilter] = useState<string>('ALL');
@@ -63,6 +75,7 @@ export const ScoresPage: React.FC = () => {
   const [rankFilter, setRankFilter] = useState<'ALL' | MonthlyRankKey>('ALL');
   const [resetOpen, setResetOpen] = useState(false);
   const [resetReason, setResetReason] = useState('');
+  const [resetMonthTarget, setResetMonthTarget] = useState<string>(() => getCurrentMonthKey());
 
   // Quick TT22 evaluation modal state
   const [evalStudentId, setEvalStudentId] = useState<string | null>(null);
@@ -73,6 +86,9 @@ export const ScoresPage: React.FC = () => {
   const [evalParentSummary, setEvalParentSummary] = useState('');
 
   const currentMonth = getCurrentMonthKey();
+  const prevMonth = getPreviousMonthKey(currentMonth);
+  const nextResetDateLabel = getNextMonthlyResetDateLabel(currentMonth);
+  const autoResetEnabled = settings.autoResetMonthlyEnabled !== false;
   const canEvaluateTT22 =
     activeUser?.role === 'GVCN' || activeUser?.role === 'BGH' || activeUser?.role === 'ADMIN';
 
@@ -173,7 +189,134 @@ export const ScoresPage: React.FC = () => {
   const evalStudent = evalStudentId ? visibleStudents.find((s) => s.id === evalStudentId) : null;
   const evalMetrics = evalStudentId ? studentMetricsMap[evalStudentId] : undefined;
 
+  const archivedMonthsList = useMemo(() => {
+    const monthSet = new Set<string>();
+    visibleStudents.forEach((s) => {
+      (s.monthlyHistory ?? []).forEach((h) => {
+        if (h.month) monthSet.add(h.month);
+      });
+    });
+    return Array.from(monthSet).sort((a, b) => a.localeCompare(b));
+  }, [visibleStudents]);
+
+  const archiveRows = useMemo(() => {
+    return baseRows.map((r) => {
+      const historyMap = new Map<string, MonthlyScoreEntry>();
+      (r.student.monthlyHistory ?? []).forEach((h) => {
+        historyMap.set(h.month, h);
+      });
+      const allMonthScores = [
+        ...archivedMonthsList
+          .filter((m) => historyMap.has(m))
+          .map((m) => historyMap.get(m)!.score),
+        r.score,
+      ];
+      const avgAllMonths =
+        allMonthScores.length > 0
+          ? Number(
+              (allMonthScores.reduce((sum, sc) => sum + sc, 0) / allMonthScores.length).toFixed(1),
+            )
+          : r.score;
+
+      let selectedEntry: MonthlyScoreEntry | null = null;
+      if (selectedArchiveMonth !== 'ALL') {
+        const stored = historyMap.get(selectedArchiveMonth);
+        if (stored) {
+          selectedEntry = stored;
+        } else if (selectedArchiveMonth === currentMonth) {
+          selectedEntry = {
+            month: currentMonth,
+            score: r.score,
+            deductedPoints: r.deducted,
+            violationCount: r.violations,
+            rankLabel: r.monthlyRank.label,
+          };
+        } else {
+          // Compute fallback from violation records for that month if any
+          const recs = visibleViolations.filter(
+            (v) =>
+              v.studentId === r.student.id &&
+              v.monthKey === selectedArchiveMonth &&
+              v.status !== 'CANCELLED',
+          );
+          if (recs.length > 0) {
+            const deducted = recs.reduce((s, v) => s + (v.pointsDeducted > 0 ? v.pointsDeducted : 0), 0);
+            const sc = Math.max(0, 100 - deducted);
+            selectedEntry = {
+              month: selectedArchiveMonth,
+              score: sc,
+              deductedPoints: deducted,
+              violationCount: recs.length,
+              rankLabel: evaluateMonthlyRank(sc).label,
+            };
+          }
+        }
+      }
+
+      return {
+        ...r,
+        historyMap,
+        archivedCount: historyMap.size,
+        avgAllMonths,
+        selectedEntry,
+      };
+    });
+  }, [baseRows, archivedMonthsList, selectedArchiveMonth, currentMonth, visibleViolations]);
+
   const handleExport = () => {
+    if (viewTab === 'archive') {
+      if (selectedArchiveMonth === 'ALL') {
+        exportToExcel(
+          archiveRows.map((r) => {
+            const row: Record<string, string | number> = {
+              'Mã HS': r.student.studentCode,
+              'Họ và tên': r.student.fullName,
+              Lớp: r.student.className,
+              'Cấp học': r.student.educationLevel,
+            };
+            archivedMonthsList.forEach((m) => {
+              const entry = r.historyMap.get(m);
+              row[`Tháng ${m}`] = entry ? entry.score : '—';
+            });
+            row[`Hiện tại (${currentMonth})`] = r.score;
+            row['Điểm TB các tháng'] = r.avgAllMonths;
+            return row;
+          }),
+          `KhoLuuTru_DiemVanMinh_CacThang_${currentMonth}.xlsx`,
+          'LuuTruDiemCacThang',
+        );
+        addToast('success', 'Đã xuất bảng tổng hợp kho lưu trữ điểm các tháng ra Excel.');
+      } else {
+        exportToExcel(
+          archiveRows.map((r) => {
+            const e = r.selectedEntry;
+            return {
+              'Mã HS': r.student.studentCode,
+              'Họ và tên': r.student.fullName,
+              Lớp: r.student.className,
+              'Cấp học': r.student.educationLevel,
+              Tháng: selectedArchiveMonth,
+              'Điểm đầu tháng': 100,
+              'Tổng điểm trừ': e?.deductedPoints ?? (e ? Math.max(0, 100 - e.score) : '—'),
+              'Số lượt vi phạm': e?.violationCount ?? '—',
+              'Điểm chốt tháng': e ? e.score : 'Chưa lưu',
+              'Mức theo dõi': e ? e.rankLabel || evaluateMonthlyRank(e.score).label : '—',
+              'Hình thức chốt':
+                e?.resetType === 'AUTO_MONTHLY'
+                  ? 'Tự động ngày 01'
+                  : e?.resetType === 'MANUAL'
+                    ? 'Chốt thủ công'
+                    : '—',
+            };
+          }),
+          `DiemVanMinh_LuuTru_${selectedArchiveMonth}.xlsx`,
+          `Thang_${selectedArchiveMonth}`,
+        );
+        addToast('success', `Đã xuất điểm lưu trữ tháng ${selectedArchiveMonth} ra Excel.`);
+      }
+      return;
+    }
+
     exportToExcel(
       rows.map((r) => ({
         'Mã HS': r.student.studentCode,
@@ -197,72 +340,177 @@ export const ScoresPage: React.FC = () => {
     addToast('success', 'Đã xuất bảng điểm văn minh & ngưỡng theo dõi tháng ra file Excel.');
   };
 
+  const renderScoreBadgeColor = (sc: number) => {
+    if (sc >= 90) return 'bg-emerald-50 text-[#16A34A] border-emerald-200/70';
+    if (sc >= 80) return 'bg-[#EAF2FF] text-[#2563EB] border-blue-200/70';
+    if (sc >= 70) return 'bg-amber-50 text-amber-700 border-amber-200/70';
+    return 'bg-red-50 text-[#EF4444] border-red-200/70';
+  };
+
   return (
     <div className="space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-extrabold text-[#172B4D]">
-            Điểm văn minh & Theo dõi học sinh hàng tháng ({currentMonth})
+            Điểm văn minh & Kho lưu trữ theo tháng ({formatMonthKeyVi(currentMonth)})
           </h1>
           <p className="text-sm text-slate-500 mt-0.5">
-            Quỹ khởi đầu 100đ/tháng · Trừ theo 43 mã lỗi hợp nhất VM01–VM47 ({LEVEL_RANGE_LABELS[1]} đến {LEVEL_RANGE_LABELS[4]}) & nhân hệ số tái phạm Mục V · Ngưỡng theo dõi 4 mức (Mục VI).
+            Tự động chốt lưu điểm tháng cũ & đặt lại tất cả học sinh về 100đ vào 00:00 ngày 01 hàng tháng · Trừ theo 43 mã lỗi VM01–VM47 ({LEVEL_RANGE_LABELS[1]} đến {LEVEL_RANGE_LABELS[4]}).
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <Button variant="secondary" onClick={handleExport}>
             <Download className="w-4 h-4 text-[#16A34A]" />
-            Xuất Excel
+            {viewTab === 'archive' ? 'Xuất Excel kho lưu trữ' : 'Xuất Excel'}
           </Button>
           {activeUser?.role === 'ADMIN' && (
-            <Button variant="primary" onClick={() => setResetOpen(true)}>
+            <Button
+              variant="primary"
+              onClick={() => {
+                setResetMonthTarget(currentMonth);
+                setResetOpen(true);
+              }}
+            >
               <RotateCcw className="w-4 h-4" />
-              Reset chu kỳ tháng (100đ)
+              Chốt sổ & Lưu điểm tháng
             </Button>
           )}
         </div>
       </div>
 
-      {/* 4-Tier Internal Monitoring & Support Thresholds (Mục VI) */}
-      <div className="space-y-2">
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          {MONTHLY_RANK_TIERS.map((tier) => {
-            const count = baseRows.filter((r) => r.monthlyRank.key === tier.key).length;
-            const active = rankFilter === tier.key;
-            const colorCls =
-              tier.tone === 'success'
-                ? 'text-[#16A34A]'
-                : tier.tone === 'info'
-                  ? 'text-[#2563EB]'
-                  : tier.tone === 'warning'
-                    ? 'text-[#D97706]'
-                    : 'text-[#EF4444]';
-            return (
-              <button
-                key={tier.key}
-                type="button"
-                onClick={() => setRankFilter(active ? 'ALL' : tier.key)}
-                className={`text-left p-3.5 rounded-2xl border transition-all cursor-pointer ${
-                  active
-                    ? 'bg-[#EAF2FF] border-[#2563EB] ring-1 ring-[#2563EB]/30'
-                    : 'bg-white border-slate-200/80 hover:border-slate-300'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-1">
-                  <span className={`text-xs font-extrabold truncate ${colorCls}`}>{tier.label}</span>
-                  <span className="text-[11px] font-bold text-slate-400 tabular-nums shrink-0">
-                    {tier.rangeLabel}đ
+      {/* Auto-Reset Schedule Banner (1st of Every Month) */}
+      <Card padding="sm" className="bg-[#F8FBFF] border-blue-200/80">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <div className="w-9 h-9 rounded-xl bg-[#EAF2FF] text-[#2563EB] flex items-center justify-center shrink-0 mt-0.5">
+              <CalendarClock className="w-5 h-5" />
+            </div>
+            <div className="space-y-0.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-sm font-extrabold text-[#172B4D]">
+                  Lịch reset tự động ngày 01 hàng tháng (giờ Việt Nam)
+                </span>
+                <span
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold ${
+                    autoResetEnabled
+                      ? 'bg-emerald-50 text-[#16A34A]'
+                      : 'bg-amber-50 text-amber-700'
+                  }`}
+                >
+                  <CheckCircle2 className="w-3 h-3" />
+                  {autoResetEnabled ? 'Đang bật tự động' : 'Đang tạm tắt'}
+                </span>
+              </div>
+              <p className="text-xs text-slate-600">
+                Đợt reset kế tiếp: <strong className="text-[#172B4D]">00:00 ngày {nextResetDateLabel}</strong> — toàn bộ học sinh về <strong>100/100đ</strong>, điểm tháng {currentMonth} tự động lưu vào <strong>Kho lưu trữ từng tháng</strong>.
+                {settings.lastResetAt && (
+                  <span className="ml-1.5 text-slate-500">
+                    (Chốt gần nhất: {new Date(settings.lastResetAt).toLocaleString('vi-VN')} ·{' '}
+                    {settings.lastResetType === 'AUTO_MONTHLY' ? 'Tự động mùng 01' : 'Thủ công'})
                   </span>
-                </div>
-                <p className="text-xl font-extrabold text-[#172B4D] tabular-nums mt-1">{count} HS</p>
-                <p className="text-[11px] text-slate-500 line-clamp-1 mt-0.5">{tier.guidance}</p>
-              </button>
-            );
-          })}
+                )}
+              </p>
+            </div>
+          </div>
+          {activeUser?.role === 'ADMIN' && (
+            <div className="flex items-center gap-2 shrink-0">
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={async () => {
+                  await updateSystemSettings(
+                    { autoResetMonthlyEnabled: !autoResetEnabled },
+                    !autoResetEnabled
+                      ? 'Bật tự động reset 100 điểm vào ngày 01 hàng tháng'
+                      : 'Tạm tắt tự động reset ngày 01 hàng tháng',
+                  );
+                }}
+              >
+                {autoResetEnabled ? 'Tạm tắt tự động' : 'Bật reset tự động mùng 01'}
+              </Button>
+            </div>
+          )}
         </div>
-        <p className="text-[11px] text-slate-500 px-1">
-          Lưu ý (Mục VI): Các ngưỡng trên là <strong>mức cảnh báo và can thiệp</strong> trong hệ thống quản lý điểm văn minh, <strong>không phải xếp loại rèn luyện</strong>.
-        </p>
+      </Card>
+
+      {/* Main View Tabs: Current Month vs Monthly Archive */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-2">
+        <button
+          type="button"
+          onClick={() => setViewTab('current')}
+          className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold transition-all cursor-pointer ${
+            viewTab === 'current'
+              ? 'bg-[#2563EB] text-white shadow-sm'
+              : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+          }`}
+        >
+          <ClipboardCheck className="w-4 h-4" />
+          Bảng điểm tháng hiện tại ({currentMonth})
+        </button>
+        <button
+          type="button"
+          onClick={() => setViewTab('archive')}
+          className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold transition-all cursor-pointer ${
+            viewTab === 'archive'
+              ? 'bg-[#2563EB] text-white shadow-sm'
+              : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+          }`}
+        >
+          <Archive className="w-4 h-4" />
+          Kho lưu trữ điểm từng tháng
+          <span
+            className={`px-1.5 py-0.5 rounded-md text-[11px] tabular-nums ${
+              viewTab === 'archive' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
+            }`}
+          >
+            {archivedMonthsList.length} tháng
+          </span>
+        </button>
       </div>
+
+      {/* 4-Tier Internal Monitoring & Support Thresholds (Mục VI) — shown on Current Month tab */}
+      {viewTab === 'current' && (
+        <div className="space-y-2">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            {MONTHLY_RANK_TIERS.map((tier) => {
+              const count = baseRows.filter((r) => r.monthlyRank.key === tier.key).length;
+              const active = rankFilter === tier.key;
+              const colorCls =
+                tier.tone === 'success'
+                  ? 'text-[#16A34A]'
+                  : tier.tone === 'info'
+                    ? 'text-[#2563EB]'
+                    : tier.tone === 'warning'
+                      ? 'text-[#D97706]'
+                      : 'text-[#EF4444]';
+              return (
+                <button
+                  key={tier.key}
+                  type="button"
+                  onClick={() => setRankFilter(active ? 'ALL' : tier.key)}
+                  className={`text-left p-3.5 rounded-2xl border transition-all cursor-pointer ${
+                    active
+                      ? 'bg-[#EAF2FF] border-[#2563EB] ring-1 ring-[#2563EB]/30'
+                      : 'bg-white border-slate-200/80 hover:border-slate-300'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span className={`text-xs font-extrabold truncate ${colorCls}`}>{tier.label}</span>
+                    <span className="text-[11px] font-bold text-slate-400 tabular-nums shrink-0">
+                      {tier.rangeLabel}đ
+                    </span>
+                  </div>
+                  <p className="text-xl font-extrabold text-[#172B4D] tabular-nums mt-1">{count} HS</p>
+                  <p className="text-[11px] text-slate-500 line-clamp-1 mt-0.5">{tier.guidance}</p>
+                </button>
+              );
+            })}
+          </div>
+          <p className="text-[11px] text-slate-500 px-1">
+            Lưu ý (Mục VI): Các ngưỡng trên là <strong>mức cảnh báo và can thiệp</strong> trong hệ thống quản lý điểm văn minh, <strong>không phải xếp loại rèn luyện</strong>.
+          </p>
+        </div>
+      )}
 
       {/* Filters */}
       <Card padding="sm">
@@ -321,14 +569,30 @@ export const ScoresPage: React.FC = () => {
             ))}
           </select>
 
-          <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-50 border border-slate-200/70 text-xs">
-            <span className="text-slate-500 font-semibold">Điểm TB phạm vi:</span>
-            <strong className="text-[#172B4D] tabular-nums text-sm">{avgScore}/100</strong>
-          </div>
+          {viewTab === 'archive' ? (
+            <select
+              value={selectedArchiveMonth}
+              onChange={(e) => setSelectedArchiveMonth(e.target.value)}
+              className={inputCls}
+            >
+              <option value="ALL">Tổng hợp tất cả các tháng ({archivedMonthsList.length})</option>
+              {[...archivedMonthsList].reverse().map((m) => (
+                <option key={m} value={m}>
+                  Chi tiết {formatMonthKeyVi(m)} ({m})
+                </option>
+              ))}
+            </select>
+          ) : (
+            <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-50 border border-slate-200/70 text-xs">
+              <span className="text-slate-500 font-semibold">Điểm TB phạm vi:</span>
+              <strong className="text-[#172B4D] tabular-nums text-sm">{avgScore}/100</strong>
+            </div>
+          )}
         </div>
       </Card>
 
-      {/* Score & Evaluation Table */}
+      {/* TAB 1: Current Month Score & Evaluation Table */}
+      {viewTab === 'current' && (
       <Card padding="none" className="overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
@@ -471,6 +735,204 @@ export const ScoresPage: React.FC = () => {
           </table>
         </div>
       </Card>
+      )}
+
+      {/* TAB 2: Dedicated Monthly Score Archive (Kho lưu trữ điểm từng tháng của học sinh) */}
+      {viewTab === 'archive' && (
+        <Card padding="none" className="overflow-hidden">
+          <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-bold text-[#172B4D]">
+                {selectedArchiveMonth === 'ALL'
+                  ? 'Bảng tổng hợp kho lưu trữ điểm văn minh từng tháng'
+                  : `Chi tiết điểm văn minh lưu trữ — ${formatMonthKeyVi(selectedArchiveMonth)}`}
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Lưu giữ tối đa 36 tháng liên tục cho từng học sinh (tự động chốt sổ vào 00:00 ngày 01 hàng tháng). Bấm vào học sinh để xem biểu đồ và chi tiết lịch sử.
+              </p>
+            </div>
+            <span className="text-xs font-bold text-[#2563EB] bg-[#EAF2FF] px-3 py-1.5 rounded-xl shrink-0">
+              {archiveRows.length} học sinh · {archivedMonthsList.length} kỳ tháng đã lưu
+            </span>
+          </div>
+
+          {selectedArchiveMonth === 'ALL' ? (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead>
+                  <tr className="bg-slate-50/80 border-b border-slate-100 text-[11px] font-bold text-slate-500">
+                    <th className="py-3 px-4 sticky left-0 bg-slate-50 z-10 min-w-[200px]">Học sinh</th>
+                    <th className="py-3 px-3 whitespace-nowrap">Lớp</th>
+                    {archivedMonthsList.map((m) => (
+                      <th key={m} className="py-3 px-3 text-center whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedArchiveMonth(m)}
+                          className="hover:text-[#2563EB] underline-offset-2 hover:underline cursor-pointer"
+                          title={`Xem chi tiết tháng ${m}`}
+                        >
+                          {m}
+                        </button>
+                      </th>
+                    ))}
+                    <th className="py-3 px-3 text-center whitespace-nowrap bg-[#F5F9FF] text-[#1D4ED8]">
+                      Hiện tại ({currentMonth})
+                    </th>
+                    <th className="py-3 px-4 text-center whitespace-nowrap">TB các tháng</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {archiveRows.map((r) => (
+                    <tr
+                      key={r.student.id}
+                      onClick={() => navigate('student-profile', { studentId: r.student.id })}
+                      className="hover:bg-[#F5F9FF] cursor-pointer"
+                    >
+                      <td className="py-3 px-4 sticky left-0 bg-white">
+                        <div className="flex items-center gap-2.5">
+                          <Avatar name={r.student.fullName} size="sm" />
+                          <div>
+                            <div className="font-bold text-[#172B4D]">{r.student.fullName}</div>
+                            <div className="text-[11px] text-slate-400 font-mono">
+                              {r.student.studentCode}
+                            </div>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="py-3 px-3 text-xs font-bold text-[#172B4D] whitespace-nowrap">
+                        {r.student.className}
+                      </td>
+                      {archivedMonthsList.map((m) => {
+                        const entry = r.historyMap.get(m);
+                        return (
+                          <td key={m} className="py-3 px-3 text-center whitespace-nowrap">
+                            {entry ? (
+                              <span
+                                title={
+                                  entry.violationCount !== undefined
+                                    ? `Trừ ${entry.deductedPoints ?? Math.max(0, 100 - entry.score)}đ (${entry.violationCount} lỗi)`
+                                    : `Điểm chốt tháng ${m}: ${entry.score}/100`
+                                }
+                                className={`inline-flex items-center justify-center min-w-[44px] px-2 py-0.5 rounded-lg border text-xs font-extrabold tabular-nums ${renderScoreBadgeColor(
+                                  entry.score,
+                                )}`}
+                              >
+                                {entry.score}
+                              </span>
+                            ) : (
+                              <span className="text-xs text-slate-300">—</span>
+                            )}
+                          </td>
+                        );
+                      })}
+                      <td className="py-3 px-3 text-center whitespace-nowrap bg-[#F8FBFF]">
+                        <span
+                          className={`inline-flex items-center justify-center min-w-[44px] px-2 py-0.5 rounded-lg border text-xs font-extrabold tabular-nums ${renderScoreBadgeColor(
+                            r.score,
+                          )}`}
+                        >
+                          {r.score}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-center font-extrabold text-[#172B4D] tabular-nums whitespace-nowrap">
+                        {r.avgAllMonths}/100
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead>
+                  <tr className="bg-slate-50/80 border-b border-slate-100 text-[11px] font-bold text-slate-500">
+                    <th className="py-3 px-4">Học sinh</th>
+                    <th className="py-3 px-4">Lớp</th>
+                    <th className="py-3 px-4 text-center">Đầu tháng</th>
+                    <th className="py-3 px-4 text-center">Tổng trừ</th>
+                    <th className="py-3 px-4 text-center">Số lỗi</th>
+                    <th className="py-3 px-4 text-center">Điểm chốt tháng</th>
+                    <th className="py-3 px-4">Mức theo dõi</th>
+                    <th className="py-3 px-4">Hình thức chốt</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {archiveRows.map((r) => {
+                    const entry = r.selectedEntry;
+                    const rank = entry ? evaluateMonthlyRank(entry.score) : null;
+                    const deducted = entry
+                      ? entry.deductedPoints ?? Math.max(0, 100 - entry.score)
+                      : null;
+                    return (
+                      <tr
+                        key={r.student.id}
+                        onClick={() => navigate('student-profile', { studentId: r.student.id })}
+                        className="hover:bg-[#F5F9FF] cursor-pointer"
+                      >
+                        <td className="py-3 px-4">
+                          <div className="flex items-center gap-2.5">
+                            <Avatar name={r.student.fullName} size="sm" />
+                            <div>
+                              <div className="font-bold text-[#172B4D]">{r.student.fullName}</div>
+                              <div className="text-[11px] text-slate-400 font-mono">
+                                {r.student.studentCode}
+                              </div>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="py-3 px-4 text-xs font-bold text-[#172B4D] whitespace-nowrap">
+                          {r.student.className}
+                        </td>
+                        <td className="py-3 px-4 text-center text-xs font-bold text-slate-500 tabular-nums">
+                          100đ
+                        </td>
+                        <td className="py-3 px-4 text-center text-xs font-bold text-[#EF4444] tabular-nums">
+                          {deducted !== null ? (deducted > 0 ? `-${deducted}đ` : '0đ') : '—'}
+                        </td>
+                        <td className="py-3 px-4 text-center text-xs font-bold text-slate-600 tabular-nums">
+                          {entry?.violationCount !== undefined ? entry.violationCount : '—'}
+                        </td>
+                        <td className="py-3 px-4 text-center whitespace-nowrap">
+                          {entry ? (
+                            <span
+                              className={`inline-flex items-center justify-center px-2.5 py-0.5 rounded-lg border text-xs font-extrabold tabular-nums ${renderScoreBadgeColor(
+                                entry.score,
+                              )}`}
+                            >
+                              {entry.score}/100đ
+                            </span>
+                          ) : (
+                            <span className="text-xs text-slate-400">Chưa có dữ liệu</span>
+                          )}
+                        </td>
+                        <td className="py-3 px-4">
+                          {rank ? (
+                            <span className="text-xs font-bold text-[#172B4D]">
+                              {entry?.rankLabel || rank.label}
+                            </span>
+                          ) : (
+                            <span className="text-xs text-slate-400">—</span>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 text-xs text-slate-500 whitespace-nowrap">
+                          {entry?.resetType === 'AUTO_MONTHLY'
+                            ? 'Tự động mùng 01'
+                            : entry?.resetType === 'MANUAL'
+                              ? 'Chốt thủ công'
+                              : entry
+                                ? 'Đã lưu lịch sử'
+                                : '—'}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Card>
+      )}
 
       {/* Quick TT22 Evaluation Modal */}
       <Modal
@@ -629,32 +1091,50 @@ export const ScoresPage: React.FC = () => {
         )}
       </Modal>
 
-      {/* Monthly Reset Modal */}
+      {/* Monthly Archive & Reset Modal */}
       <Modal
         open={resetOpen}
         onClose={() => setResetOpen(false)}
-        title="Khởi tạo chu kỳ điểm văn minh tháng mới"
-        subtitle="Điểm tháng hiện tại của toàn bộ học sinh sẽ được lưu vào lịch sử và đặt lại về 100 điểm. Toàn bộ lịch sử lỗi vi phạm vẫn được giữ nguyên."
+        title="Chốt sổ lưu trữ điểm tháng & Chu kỳ reset mùng 01"
+        subtitle="Hệ thống tự động chốt điểm tháng cũ và reset tất cả học sinh về 100đ vào 00:00 ngày 01 hàng tháng. Bạn cũng có thể chốt lưu điểm thủ công ngay tại đây."
         maxWidth="max-w-md"
       >
         <form
           onSubmit={async (e) => {
             e.preventDefault();
             if (!resetReason.trim()) return;
-            await resetMonthlyScores(resetReason.trim());
+            await resetMonthlyScores(resetReason.trim(), resetMonthTarget);
             setResetReason('');
             setResetOpen(false);
           }}
           className="space-y-4"
         >
           <div>
-            <FieldLabel required>Lý do chốt sổ & khởi tạo tháng mới</FieldLabel>
+            <FieldLabel required>Chọn kỳ tháng cần chốt lưu vào kho lưu trữ</FieldLabel>
+            <select
+              value={resetMonthTarget}
+              onChange={(e) => setResetMonthTarget(e.target.value)}
+              className={inputCls}
+            >
+              <option value={currentMonth}>
+                {formatMonthKeyVi(currentMonth)} ({currentMonth} — Tháng hiện tại)
+              </option>
+              <option value={prevMonth}>
+                {formatMonthKeyVi(prevMonth)} ({prevMonth} — Tháng trước)
+              </option>
+            </select>
+          </div>
+          <div className="p-3 rounded-xl bg-[#F8FBFF] border border-blue-200/70 text-xs text-slate-600 leading-relaxed">
+            Toàn bộ lịch sử lỗi vi phạm của học sinh được giữ nguyên. Sang <strong>00:00 ngày {nextResetDateLabel}</strong>, toàn bộ học sinh sẽ tự động bắt đầu tháng mới với <strong>100/100 điểm</strong>.
+          </div>
+          <div>
+            <FieldLabel required>Lý do chốt sổ & lưu trữ điểm tháng</FieldLabel>
             <textarea
               required
               rows={3}
               value={resetReason}
               onChange={(e) => setResetReason(e.target.value)}
-              placeholder="VD: Chốt điểm cuối tháng và mở chu kỳ tháng mới..."
+              placeholder="VD: Chốt sổ điểm văn minh tháng và lưu kho lưu trữ toàn trường..."
               className={inputCls}
             />
           </div>
@@ -662,7 +1142,7 @@ export const ScoresPage: React.FC = () => {
             <Button type="button" variant="secondary" onClick={() => setResetOpen(false)}>
               Hủy
             </Button>
-            <Button type="submit">Xác nhận reset về 100đ</Button>
+            <Button type="submit">Xác nhận chốt & lưu điểm</Button>
           </div>
         </form>
       </Modal>

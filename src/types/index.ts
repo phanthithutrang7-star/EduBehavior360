@@ -329,8 +329,18 @@ export interface Student {
   schoolYearId: string;
   status: 'ACTIVE' | 'TRANSFERRED' | 'INACTIVE';
   previousMonthScore: number;
-  monthlyHistory?: { month: string; score: number }[];
+  monthlyHistory?: MonthlyScoreEntry[];
   isDemo?: boolean;
+}
+
+export interface MonthlyScoreEntry {
+  month: string; // YYYY-MM
+  score: number; // 0..100
+  deductedPoints?: number;
+  violationCount?: number;
+  rankLabel?: string;
+  archivedAt?: string;
+  resetType?: 'AUTO_MONTHLY' | 'MANUAL';
 }
 
 export interface ViolationCode {
@@ -530,6 +540,10 @@ export interface SystemSetting {
   activeSchoolYearId: string;
   activeSemester: string;
   notificationTemplate: string;
+  autoResetMonthlyEnabled?: boolean;
+  lastAutoResetMonth?: string; // YYYY-MM
+  lastResetAt?: string;
+  lastResetType?: 'AUTO_MONTHLY' | 'MANUAL';
 }
 
 export const QUICK_LOCATIONS = [
@@ -585,9 +599,40 @@ export function renderParentMessageTemplate(
     .replaceAll('{time}', vars.time);
 }
 
-export function getCurrentMonthKey(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+export function getCurrentMonthKey(date: Date = new Date()): string {
+  // Always align monthly cycle with Vietnam timezone (UTC+7) so reset triggers at 00:00 on the 1st in Vietnam
+  const vnTime = new Date(date.getTime() + 7 * 60 * 60 * 1000);
+  return `${vnTime.getUTCFullYear()}-${String(vnTime.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+export function getPreviousMonthKey(monthKey: string): string {
+  const [yStr, mStr] = monthKey.split('-');
+  const y = Number(yStr);
+  const m = Number(mStr);
+  if (!Number.isFinite(y) || !Number.isFinite(m) || m < 1 || m > 12) {
+    return getCurrentMonthKey();
+  }
+  const prevY = m === 1 ? y - 1 : y;
+  const prevM = m === 1 ? 12 : m - 1;
+  return `${prevY}-${String(prevM).padStart(2, '0')}`;
+}
+
+export function getNextMonthlyResetDateLabel(monthKey: string = getCurrentMonthKey()): string {
+  const [yStr, mStr] = monthKey.split('-');
+  const y = Number(yStr);
+  const m = Number(mStr);
+  if (!Number.isFinite(y) || !Number.isFinite(m) || m < 1 || m > 12) {
+    return '01 tháng sau';
+  }
+  const nextY = m === 12 ? y + 1 : y;
+  const nextM = m === 12 ? 1 : m + 1;
+  return `01/${String(nextM).padStart(2, '0')}/${nextY}`;
+}
+
+export function formatMonthKeyVi(monthKey: string): string {
+  const [yStr, mStr] = monthKey.split('-');
+  if (!yStr || !mStr) return monthKey;
+  return `Tháng ${Number(mStr)}/${yStr}`;
 }
 
 export function getWeekOfMonth(isoDate: string): number {

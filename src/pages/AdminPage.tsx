@@ -1732,6 +1732,27 @@ export const AdminPage: React.FC<{ section: AdminSection }> = ({ section }) => {
                 />
               </div>
             </div>
+
+            <div className="pt-2 border-t border-slate-100">
+              <label className="flex items-start gap-3 p-3.5 rounded-xl bg-[#F8FBFF] border border-blue-200/70 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={cfg.autoResetMonthlyEnabled !== false}
+                  onChange={(e) =>
+                    setCfg((p) => ({ ...p, autoResetMonthlyEnabled: e.target.checked }))
+                  }
+                  className="mt-0.5 w-4 h-4 accent-[#2563EB] rounded"
+                />
+                <div className="space-y-0.5">
+                  <div className="text-sm font-bold text-[#172B4D]">
+                    Tự động chốt điểm & reset toàn bộ học sinh về 100đ vào ngày 01 hàng tháng
+                  </div>
+                  <p className="text-xs text-slate-500">
+                    Đúng 00:00 ngày 01 hàng tháng (giờ Việt Nam), hệ thống tự động lưu điểm tổng kết tháng cũ của từng học sinh vào Kho lưu trữ từng tháng và đặt lại 100đ cho chu kỳ mới (giữ nguyên toàn bộ lịch sử vi phạm).
+                  </p>
+                </div>
+              </label>
+            </div>
           </Card>
 
           {/* Editable Parent Notification Message Template */}

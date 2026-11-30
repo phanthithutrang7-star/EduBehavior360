@@ -34,7 +34,9 @@ import {
   TT22Rating,
   TT22_RATINGS,
   evaluateMonthlyRank,
+  formatMonthKeyVi,
   getCurrentMonthKey,
+  getNextMonthlyResetDateLabel,
 } from '../types';
 import {
   Avatar,
@@ -1033,40 +1035,171 @@ export const StudentProfilePage: React.FC = () => {
         </Card>
       )}
 
-      {/* TAB 3: SCORE CHART */}
+      {/* TAB 3: SCORE CHART & MONTHLY ARCHIVE TABLE */}
       {tab === 'scores' && (
-        <Card className="space-y-5">
-          <div>
-            <h2 className="text-base font-bold text-[#172B4D]">Lịch sử điểm văn minh theo tháng</h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Điểm được khởi tạo lại về 100đ mỗi đầu tháng, nhưng toàn bộ lịch sử vi phạm và điểm các tháng trước được lưu giữ liên tục.
-            </p>
-          </div>
-          <div className="h-[260px]">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={chartData} margin={{ top: 10, right: 16, left: -16, bottom: 0 }}>
-                <defs>
-                  <linearGradient id="scoreTabFill" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#2563EB" stopOpacity={0.3} />
-                    <stop offset="100%" stopColor="#2563EB" stopOpacity={0.02} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
-                <XAxis dataKey="month" tick={{ fontSize: 12, fill: '#475569' }} />
-                <YAxis domain={[0, 100]} tick={{ fontSize: 12, fill: '#475569' }} />
-                <Tooltip formatter={(val: unknown) => [`${val}/100 điểm`, 'Điểm văn minh']} />
-                <Area
-                  type="monotone"
-                  dataKey="score"
-                  stroke="#2563EB"
-                  strokeWidth={3}
-                  fill="url(#scoreTabFill)"
-                  dot={{ r: 5, fill: '#2563EB', stroke: '#fff', strokeWidth: 2 }}
-                />
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
-        </Card>
+        <div className="space-y-5">
+          <Card className="space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base font-bold text-[#172B4D]">
+                  Biểu đồ & Kho lưu trữ điểm văn minh từng tháng
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Tự động đặt lại 100đ vào 00:00 ngày 01 hàng tháng (đợt kế tiếp: {getNextMonthlyResetDateLabel(currentMonth)}). Toàn bộ điểm các tháng trước và lịch sử vi phạm được lưu giữ liên tục.
+                </p>
+              </div>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  const archived = [...(student.monthlyHistory ?? [])].sort((a, b) =>
+                    b.month.localeCompare(a.month),
+                  );
+                  const exportRows = [
+                    {
+                      Tháng: `${currentMonth} (Đang diễn ra)`,
+                      'Điểm đầu tháng': 100,
+                      'Tổng trừ': deductedThisMonth,
+                      'Số lỗi vi phạm': monthActiveViolations.length,
+                      'Điểm văn minh': score,
+                      'Mức theo dõi': tier.label,
+                      'Hình thức lưu': 'Chu kỳ hiện tại',
+                    },
+                    ...archived
+                      .filter((h) => h.month !== currentMonth)
+                      .map((h) => ({
+                        Tháng: h.month,
+                        'Điểm đầu tháng': 100,
+                        'Tổng trừ': h.deductedPoints ?? Math.max(0, 100 - h.score),
+                        'Số lỗi vi phạm': h.violationCount ?? '—',
+                        'Điểm văn minh': h.score,
+                        'Mức theo dõi': h.rankLabel || evaluateMonthlyRank(h.score).label,
+                        'Hình thức lưu':
+                          h.resetType === 'AUTO_MONTHLY'
+                            ? 'Tự động mùng 01'
+                            : h.resetType === 'MANUAL'
+                              ? 'Chốt thủ công'
+                              : 'Đã lưu lịch sử',
+                      })),
+                  ];
+                  exportToExcel(
+                    exportRows,
+                    `LichSuDiemThang_${student.studentCode}_${currentMonth}.xlsx`,
+                    'LichSuDiemThang',
+                  );
+                  addToast('success', `Đã xuất lịch sử điểm từng tháng của ${student.fullName}.`);
+                }}
+              >
+                <Download className="w-3.5 h-3.5 text-[#16A34A]" />
+                Xuất Excel điểm các tháng
+              </Button>
+            </div>
+            <div className="h-[260px]">
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={chartData} margin={{ top: 10, right: 16, left: -16, bottom: 0 }}>
+                  <defs>
+                    <linearGradient id="scoreTabFill" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="#2563EB" stopOpacity={0.3} />
+                      <stop offset="100%" stopColor="#2563EB" stopOpacity={0.02} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+                  <XAxis dataKey="month" tick={{ fontSize: 12, fill: '#475569' }} />
+                  <YAxis domain={[0, 100]} tick={{ fontSize: 12, fill: '#475569' }} />
+                  <Tooltip formatter={(val: unknown) => [`${val}/100 điểm`, 'Điểm văn minh']} />
+                  <Area
+                    type="monotone"
+                    dataKey="score"
+                    stroke="#2563EB"
+                    strokeWidth={3}
+                    fill="url(#scoreTabFill)"
+                    dot={{ r: 5, fill: '#2563EB', stroke: '#fff', strokeWidth: 2 }}
+                  />
+                </AreaChart>
+              </ResponsiveContainer>
+            </div>
+          </Card>
+
+          <Card padding="none" className="overflow-hidden">
+            <div className="p-4 border-b border-slate-100">
+              <h3 className="text-sm font-bold text-[#172B4D]">
+                Bảng lưu trữ điểm từng tháng của {student.fullName}
+              </h3>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead>
+                  <tr className="bg-slate-50/80 border-b border-slate-100 text-[11px] font-bold text-slate-500">
+                    <th className="py-3 px-4">Kỳ tháng</th>
+                    <th className="py-3 px-4 text-center">Đầu tháng</th>
+                    <th className="py-3 px-4 text-center">Tổng trừ</th>
+                    <th className="py-3 px-4 text-center">Số lỗi</th>
+                    <th className="py-3 px-4 text-center">Điểm chốt tháng</th>
+                    <th className="py-3 px-4">Mức theo dõi</th>
+                    <th className="py-3 px-4">Trạng thái lưu</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  <tr className="bg-[#F8FBFF]">
+                    <td className="py-3 px-4 font-bold text-[#1D4ED8]">
+                      {formatMonthKeyVi(currentMonth)} ({currentMonth})
+                    </td>
+                    <td className="py-3 px-4 text-center text-xs font-bold text-slate-500 tabular-nums">
+                      100đ
+                    </td>
+                    <td className="py-3 px-4 text-center text-xs font-bold text-[#EF4444] tabular-nums">
+                      {deductedThisMonth > 0 ? `-${deductedThisMonth}đ` : '0đ'}
+                    </td>
+                    <td className="py-3 px-4 text-center text-xs font-bold text-slate-600 tabular-nums">
+                      {monthActiveViolations.length}
+                    </td>
+                    <td className="py-3 px-4 text-center font-extrabold text-[#172B4D] tabular-nums">
+                      {score}/100đ
+                    </td>
+                    <td className="py-3 px-4 text-xs font-bold text-[#172B4D]">{tier.label}</td>
+                    <td className="py-3 px-4 text-xs font-bold text-[#2563EB]">Đang diễn ra</td>
+                  </tr>
+                  {[...(student.monthlyHistory ?? [])]
+                    .filter((h) => h.month !== currentMonth)
+                    .sort((a, b) => b.month.localeCompare(a.month))
+                    .map((h) => {
+                      const rank = evaluateMonthlyRank(h.score);
+                      const deducted = h.deductedPoints ?? Math.max(0, 100 - h.score);
+                      return (
+                        <tr key={h.month} className="hover:bg-slate-50/70">
+                          <td className="py-3 px-4 font-bold text-[#172B4D]">
+                            {formatMonthKeyVi(h.month)} ({h.month})
+                          </td>
+                          <td className="py-3 px-4 text-center text-xs font-bold text-slate-500 tabular-nums">
+                            100đ
+                          </td>
+                          <td className="py-3 px-4 text-center text-xs font-bold text-[#EF4444] tabular-nums">
+                            {deducted > 0 ? `-${deducted}đ` : '0đ'}
+                          </td>
+                          <td className="py-3 px-4 text-center text-xs font-bold text-slate-600 tabular-nums">
+                            {h.violationCount !== undefined ? h.violationCount : '—'}
+                          </td>
+                          <td className="py-3 px-4 text-center font-extrabold text-[#172B4D] tabular-nums">
+                            {h.score}/100đ
+                          </td>
+                          <td className="py-3 px-4 text-xs font-bold text-[#172B4D]">
+                            {h.rankLabel || rank.label}
+                          </td>
+                          <td className="py-3 px-4 text-xs text-slate-500">
+                            {h.resetType === 'AUTO_MONTHLY'
+                              ? 'Tự động mùng 01'
+                              : h.resetType === 'MANUAL'
+                                ? 'Chốt thủ công'
+                                : 'Đã lưu kho'}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+        </div>
       )}
 
       {/* TAB 4: NOTIFICATIONS */}
