@@ -1183,6 +1183,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (opts?.studentId) setSelectedStudentId(opts.studentId);
     if (opts?.classId) setSelectedClassId(opts.classId);
     setCurrentPage(page);
+    if (activeUser?.role === 'ADMIN' && authToken && (page === 'users' || page === 'teachers')) {
+      void refreshServerUsers(authToken);
+    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -2050,6 +2053,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             ? prev.map((u) => (u.id === savedAcc.id ? savedAcc : u))
             : [savedAcc, ...prev],
         );
+        void refreshServerUsers(authToken);
       } catch {
         const errMsg = 'Lỗi kết nối máy chủ khi tạo tài khoản giáo viên.';
         addToast('error', errMsg);
@@ -2150,6 +2154,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setUsers((prev) =>
         isCreate ? [saved, ...prev] : prev.map((u) => (u.id === saved.id ? saved : u)),
       );
+      void refreshServerUsers(authToken);
       if (
         (saved.role === 'GVCN' || saved.teacherRoles?.includes('GVCN')) &&
         saved.homeroomClassId

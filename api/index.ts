@@ -225,19 +225,75 @@ async function getPgPool(): Promise<PgPoolLike> {
     }) as PgPoolLike;
   }
   if (!pgTableReadyPromise) {
-    pgTableReadyPromise = pgPoolInstance
-      .query(`
+    pgTableReadyPromise = (async () => {
+      const pool = pgPoolInstance!;
+      await pool.query(`
         CREATE TABLE IF NOT EXISTS edubehavior_kv (
           store_key TEXT PRIMARY KEY,
           payload JSONB NOT NULL,
           updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )
-      `)
-      .then(() => undefined)
-      .catch((err) => {
-        pgTableReadyPromise = null;
-        throw err;
-      });
+      `);
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS edubehavior_accounts (
+          id TEXT PRIMARY KEY,
+          username_lower TEXT NOT NULL UNIQUE,
+          email_lower TEXT,
+          role TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'ACTIVE',
+          payload JSONB NOT NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `);
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS idx_edubehavior_accounts_email_lower
+        ON edubehavior_accounts (email_lower)
+      `);
+      // One-time seamless migration of any legacy accounts stored in edubehavior_kv
+      const countRes = await pool.query('SELECT COUNT(*)::int AS cnt FROM edubehavior_accounts');
+      const existingCount = Number(countRes.rows[0]?.cnt ?? 0);
+      if (existingCount === 0) {
+        const legacyRes = await pool.query(
+          'SELECT payload FROM edubehavior_kv WHERE store_key = $1',
+          [KEY_ACCOUNTS],
+        );
+        const legacyList = legacyRes.rows[0]?.payload;
+        if (Array.isArray(legacyList)) {
+          for (const rawAcc of legacyList) {
+            if (
+              rawAcc &&
+              typeof rawAcc === 'object' &&
+              typeof (rawAcc as ServerAccount).id === 'string' &&
+              typeof (rawAcc as ServerAccount).username === 'string' &&
+              typeof (rawAcc as ServerAccount).passwordHash === 'string'
+            ) {
+              const acc = rawAcc as ServerAccount;
+              const nowIso = new Date().toISOString();
+              await pool.query(
+                `INSERT INTO edubehavior_accounts
+                   (id, username_lower, email_lower, role, status, payload, created_at, updated_at)
+                 VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::timestamptz, $8::timestamptz)
+                 ON CONFLICT DO NOTHING`,
+                [
+                  acc.id,
+                  acc.username.trim().toLowerCase(),
+                  acc.email ? acc.email.trim().toLowerCase() : null,
+                  acc.role || 'GVBM',
+                  acc.status || 'ACTIVE',
+                  JSON.stringify(acc),
+                  acc.createdAt || nowIso,
+                  acc.updatedAt || nowIso,
+                ],
+              );
+            }
+          }
+        }
+      }
+    })().catch((err) => {
+      pgTableReadyPromise = null;
+      throw err;
+    });
   }
   await pgTableReadyPromise;
   return pgPoolInstance;
@@ -297,7 +353,10 @@ async function kvGet<T>(key: string): Promise<T | null> {
       'SELECT payload FROM edubehavior_kv WHERE store_key = $1',
       [key],
     );
-    return rows.length > 0 ? parseStoredJson<T>(rows[0].payload) : null;
+    if (rows.length === 0) return null;
+    // node-postgres automatically deserializes JSONB columns into native JS values
+    // (objects, arrays, strings, numbers, booleans). Do NOT JSON.parse again.
+    return (rows[0].payload ?? null) as T | null;
   }
   return null;
 }
@@ -335,9 +394,8 @@ async function kvGetMany(keys: string[]): Promise<Record<string, unknown>> {
     );
     const out: Record<string, unknown> = {};
     for (const row of rows) {
-      if (typeof row.store_key === 'string') {
-        const parsed = parseStoredJson<unknown>(row.payload);
-        if (parsed !== null) out[row.store_key] = parsed;
+      if (typeof row.store_key === 'string' && row.payload !== null && row.payload !== undefined) {
+        out[row.store_key] = row.payload;
       }
     }
     return out;
@@ -529,6 +587,15 @@ let cachedSessionSecret: string | null =
     : null;
 let sessionSecretInitPromise: Promise<string> | null = null;
 
+function extractStoredSecret(raw: unknown): string | null {
+  if (typeof raw === 'string' && raw.length >= 32) return raw;
+  if (raw && typeof raw === 'object' && typeof (raw as { secret?: unknown }).secret === 'string') {
+    const s = (raw as { secret: string }).secret;
+    if (s.length >= 32) return s;
+  }
+  return null;
+}
+
 async function getSessionSecret(): Promise<string> {
   if (cachedSessionSecret) return cachedSessionSecret;
   if (sessionSecretInitPromise) return sessionSecretInitPromise;
@@ -536,26 +603,27 @@ async function getSessionSecret(): Promise<string> {
   sessionSecretInitPromise = (async () => {
     if (IS_CLOUD_STORAGE) {
       try {
-        const existing = await kvGet<string>(KEY_SESSION_SECRET);
-        if (typeof existing === 'string' && existing.length >= 32) {
+        const existing = extractStoredSecret(await kvGet<unknown>(KEY_SESSION_SECRET));
+        if (existing) {
           cachedSessionSecret = existing;
           return existing;
         }
         const generated = crypto.randomBytes(32).toString('hex');
-        const created = await kvSetIfAbsent(KEY_SESSION_SECRET, generated);
+        const created = await kvSetIfAbsent(KEY_SESSION_SECRET, { secret: generated });
         if (created) {
           cachedSessionSecret = generated;
           return generated;
         }
-        const winner = await kvGet<string>(KEY_SESSION_SECRET);
-        if (typeof winner === 'string' && winner.length >= 32) {
+        const winner = extractStoredSecret(await kvGet<unknown>(KEY_SESSION_SECRET));
+        if (winner) {
           cachedSessionSecret = winner;
           return winner;
         }
-        cachedSessionSecret = generated;
+        // Do not poison cache with an unshared secret if DB returned an unexpected format
         return generated;
       } catch (err) {
         console.warn('[Session Secret] Cloud secret load fallback:', err);
+        return crypto.randomBytes(32).toString('hex');
       }
     }
     // Pure in-memory CSPRNG fallback when SESSION_SECRET env var is unset (never written to local disk)
@@ -625,46 +693,43 @@ function clampStringArray(val: unknown, maxItems = 50, maxLen = 100): string[] |
     .map((x) => x.trim().slice(0, maxLen));
 }
 
-// Account store (backed by Cloud KV/Postgres or local disk, persisted with ONLY scrypt hashes)
-const accounts = new Map<string, ServerAccount>();
-let diskAccountsLoaded = false;
-
-function replaceAccountsMap(list: unknown): void {
-  if (!Array.isArray(list)) return;
-  accounts.clear();
-  list.forEach((acc) => {
-    if (
-      acc &&
-      typeof acc === 'object' &&
-      typeof (acc as ServerAccount).id === 'string' &&
-      typeof (acc as ServerAccount).username === 'string' &&
-      typeof (acc as ServerAccount).passwordHash === 'string'
-    ) {
-      const typed = acc as ServerAccount;
-      accounts.set(typed.id, typed);
-    }
-  });
+// ============================================================================
+// ATOMIC, RACE-FREE USER ACCOUNT REPOSITORY (POSTGRES TABLE / REDIS / DISK)
+// ============================================================================
+function isValidServerAccount(raw: unknown): raw is ServerAccount {
+  return Boolean(
+    raw &&
+      typeof raw === 'object' &&
+      typeof (raw as ServerAccount).id === 'string' &&
+      typeof (raw as ServerAccount).username === 'string' &&
+      typeof (raw as ServerAccount).passwordHash === 'string',
+  );
 }
 
-function loadAccountsFromDisk(): void {
-  diskAccountsLoaded = true;
+function readDiskAccountsMap(): Map<string, ServerAccount> {
+  const map = new Map<string, ServerAccount>();
   try {
-    if (!fs.existsSync(ACCOUNTS_FILE)) return;
+    if (!fs.existsSync(ACCOUNTS_FILE)) return map;
     const raw = fs.readFileSync(ACCOUNTS_FILE, 'utf8');
-    const parsed = JSON.parse(raw) as ServerAccount[];
-    replaceAccountsMap(parsed);
+    const parsed = JSON.parse(raw) as unknown;
+    if (Array.isArray(parsed)) {
+      for (const acc of parsed) {
+        if (isValidServerAccount(acc)) map.set(acc.id, acc);
+      }
+    }
   } catch (err) {
     console.warn('[Auth Store] Could not load persisted accounts:', err);
   }
+  return map;
 }
 
-function saveAccountsToDisk(): void {
+function writeDiskAccountsMap(map: Map<string, ServerAccount>): void {
   try {
     if (!fs.existsSync(DATA_DIR)) {
       fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
     }
-    const tmpFile = `${ACCOUNTS_FILE}.tmp`;
-    const list = Array.from(accounts.values());
+    const tmpFile = `${ACCOUNTS_FILE}.${process.pid}.${Date.now()}.tmp`;
+    const list = Array.from(map.values());
     fs.writeFileSync(tmpFile, JSON.stringify(list, null, 2), { encoding: 'utf8', mode: 0o600 });
     fs.renameSync(tmpFile, ACCOUNTS_FILE);
   } catch (err) {
@@ -672,31 +737,152 @@ function saveAccountsToDisk(): void {
   }
 }
 
-async function ensureAccountsFresh(): Promise<void> {
-  if (IS_CLOUD_STORAGE) {
+async function readNonPgAccountsMap(): Promise<Map<string, ServerAccount>> {
+  if (STORAGE_MODE === 'redis' || STORAGE_MODE === 'redis-tcp') {
+    const map = new Map<string, ServerAccount>();
     const cloudList = await kvGet<ServerAccount[]>(KEY_ACCOUNTS);
     if (Array.isArray(cloudList)) {
-      replaceAccountsMap(cloudList);
-    } else {
-      accounts.clear();
+      for (const acc of cloudList) {
+        if (isValidServerAccount(acc)) map.set(acc.id, acc);
+      }
     }
-    return;
+    return map;
   }
-  if (!diskAccountsLoaded || accounts.size === 0) {
-    loadAccountsFromDisk();
-  }
+  return readDiskAccountsMap();
 }
 
-async function saveAccounts(): Promise<void> {
-  if (IS_CLOUD_STORAGE) {
-    await kvSet(KEY_ACCOUNTS, Array.from(accounts.values()));
-    return;
+async function listAllAccounts(): Promise<ServerAccount[]> {
+  if (STORAGE_MODE === 'postgres') {
+    const pool = await getPgPool();
+    const { rows } = await pool.query(
+      'SELECT payload FROM edubehavior_accounts ORDER BY created_at DESC',
+    );
+    const out: ServerAccount[] = [];
+    for (const row of rows) {
+      if (isValidServerAccount(row.payload)) out.push(row.payload);
+    }
+    return out;
   }
-  saveAccountsToDisk();
+  const map = await readNonPgAccountsMap();
+  return Array.from(map.values()).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
-if (!IS_CLOUD_STORAGE) {
-  loadAccountsFromDisk();
+async function findAccountById(id: string): Promise<ServerAccount | null> {
+  if (!id) return null;
+  if (STORAGE_MODE === 'postgres') {
+    const pool = await getPgPool();
+    const { rows } = await pool.query(
+      'SELECT payload FROM edubehavior_accounts WHERE id = $1 LIMIT 1',
+      [id],
+    );
+    const raw = rows[0]?.payload;
+    return isValidServerAccount(raw) ? raw : null;
+  }
+  const map = await readNonPgAccountsMap();
+  return map.get(id) ?? null;
+}
+
+async function findAccountByLogin(identifier: string): Promise<ServerAccount | null> {
+  const clean = identifier.trim().toLowerCase();
+  const normalized = normalizeUsername(identifier);
+  if (!clean && !normalized) return null;
+
+  if (STORAGE_MODE === 'postgres') {
+    const pool = await getPgPool();
+    const { rows } = await pool.query(
+      `SELECT payload FROM edubehavior_accounts
+       WHERE username_lower = $1 OR email_lower = $1 OR username_lower = $2
+       LIMIT 1`,
+      [clean, normalized || clean],
+    );
+    const raw = rows[0]?.payload;
+    return isValidServerAccount(raw) ? raw : null;
+  }
+
+  const map = await readNonPgAccountsMap();
+  for (const acc of map.values()) {
+    const accUser = acc.username.toLowerCase();
+    const accEmail = acc.email ? acc.email.toLowerCase() : '';
+    if (
+      (clean && (accUser === clean || accEmail === clean)) ||
+      (normalized && accUser === normalized)
+    ) {
+      return acc;
+    }
+  }
+  return null;
+}
+
+async function findAccountByUsername(username: string): Promise<ServerAccount | null> {
+  const lower = username.trim().toLowerCase();
+  if (!lower) return null;
+  if (STORAGE_MODE === 'postgres') {
+    const pool = await getPgPool();
+    const { rows } = await pool.query(
+      'SELECT payload FROM edubehavior_accounts WHERE username_lower = $1 LIMIT 1',
+      [lower],
+    );
+    const raw = rows[0]?.payload;
+    return isValidServerAccount(raw) ? raw : null;
+  }
+  const map = await readNonPgAccountsMap();
+  for (const acc of map.values()) {
+    if (acc.username.toLowerCase() === lower) return acc;
+  }
+  return null;
+}
+
+async function hasAnyAdminAccount(): Promise<boolean> {
+  if (STORAGE_MODE === 'postgres') {
+    const pool = await getPgPool();
+    const { rows } = await pool.query(
+      "SELECT 1 FROM edubehavior_accounts WHERE role = 'ADMIN' LIMIT 1",
+    );
+    return rows.length > 0;
+  }
+  const map = await readNonPgAccountsMap();
+  for (const acc of map.values()) {
+    if (acc.role === 'ADMIN') return true;
+  }
+  return false;
+}
+
+async function upsertAccount(acc: ServerAccount): Promise<void> {
+  if (STORAGE_MODE === 'postgres') {
+    const pool = await getPgPool();
+    const nowIso = new Date().toISOString();
+    await pool.query(
+      `INSERT INTO edubehavior_accounts
+         (id, username_lower, email_lower, role, status, payload, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::timestamptz, $8::timestamptz)
+       ON CONFLICT (id) DO UPDATE SET
+         username_lower = EXCLUDED.username_lower,
+         email_lower = EXCLUDED.email_lower,
+         role = EXCLUDED.role,
+         status = EXCLUDED.status,
+         payload = EXCLUDED.payload,
+         updated_at = EXCLUDED.updated_at`,
+      [
+        acc.id,
+        acc.username.trim().toLowerCase(),
+        acc.email ? acc.email.trim().toLowerCase() : null,
+        acc.role,
+        acc.status,
+        JSON.stringify(acc),
+        acc.createdAt || nowIso,
+        acc.updatedAt || nowIso,
+      ],
+    );
+    return;
+  }
+
+  const map = await readNonPgAccountsMap();
+  map.set(acc.id, acc);
+  if (STORAGE_MODE === 'redis' || STORAGE_MODE === 'redis-tcp') {
+    await kvSet(KEY_ACCOUNTS, Array.from(map.values()));
+    return;
+  }
+  writeDiskAccountsMap(map);
 }
 
 function getEnvAdminPassword(): string {
@@ -709,34 +895,9 @@ function getEnvTeacherPassword(): string {
   return typeof val === 'string' ? val.trim() : '';
 }
 
-function hasAnyAdminAccountInMemory(): boolean {
-  for (const acc of accounts.values()) {
-    if (acc.role === 'ADMIN') return true;
-  }
-  return false;
-}
-
 async function isAdminClaimed(): Promise<boolean> {
   if (getEnvAdminPassword()) return true;
-  await ensureAccountsFresh();
-  return hasAnyAdminAccountInMemory();
-}
-
-function findAccountByLoginInMemory(identifier: string): ServerAccount | undefined {
-  const clean = identifier.trim().toLowerCase();
-  const normalized = normalizeUsername(identifier);
-  if (!clean && !normalized) return undefined;
-  for (const acc of accounts.values()) {
-    const accUser = acc.username.toLowerCase();
-    const accEmail = acc.email ? acc.email.toLowerCase() : '';
-    if (
-      (clean && (accUser === clean || accEmail === clean)) ||
-      (normalized && accUser === normalized)
-    ) {
-      return acc;
-    }
-  }
-  return undefined;
+  return hasAnyAdminAccount();
 }
 
 interface TokenPayload {
@@ -816,8 +977,7 @@ const requireAuth = asyncHandler(async (req, res, next) => {
     return res.status(401).json({ error: 'Phiên đăng nhập đã hết hạn hoặc không hợp lệ.' });
   }
 
-  await ensureAccountsFresh();
-  let account = accounts.get(payload.uid);
+  let account = (await findAccountById(payload.uid)) ?? undefined;
   if (
     !account &&
     IS_VERCEL &&
@@ -929,8 +1089,7 @@ apiApp.post(
         updatedAt: now,
       };
 
-      accounts.set(id, adminAcc);
-      await saveAccounts();
+      await upsertAccount(adminAcc);
 
       const token = await signSessionToken(adminAcc);
       return res.status(201).json({
@@ -963,15 +1122,13 @@ apiApp.post(
       return res.status(400).json({ error: 'Vui lòng nhập đầy đủ tài khoản và mật khẩu.' });
     }
 
-    await ensureAccountsFresh();
-
     // Support env-configured ADMIN_INITIAL_PASSWORD override for Admin role
     const envAdminPass = getEnvAdminPassword();
     if (requestedRole === 'ADMIN' && envAdminPass && rawUsername.toLowerCase() === 'admin') {
       if (!constantTimeStringEqual(password, envAdminPass)) {
         return res.status(401).json({ error: 'Sai tài khoản hoặc mật khẩu.' });
       }
-      let envAdmin = findAccountByLoginInMemory('admin');
+      let envAdmin = await findAccountByLogin('admin');
       if (!envAdmin) {
         const now = new Date().toISOString();
         envAdmin = {
@@ -988,16 +1145,15 @@ apiApp.post(
           createdAt: now,
           updatedAt: now,
         };
-        accounts.set(envAdmin.id, envAdmin);
-        await saveAccounts();
+        await withKeyLock(KEY_ACCOUNTS, () => upsertAccount(envAdmin!));
       }
       const token = await signSessionToken(envAdmin);
       return res.json({ token, user: sanitizePublicAccount(envAdmin) });
     }
 
-    const acc = findAccountByLoginInMemory(rawUsername);
+    const acc = await findAccountByLogin(rawUsername);
     if (!acc) {
-      const claimedNow = hasAnyAdminAccountInMemory() || Boolean(envAdminPass);
+      const claimedNow = (await hasAnyAdminAccount()) || Boolean(envAdminPass);
       if (!IS_PERSISTENT_STORAGE) {
         return res.status(401).json({
           error:
@@ -1062,21 +1218,22 @@ apiApp.post(
         return res.status(400).json({ error: 'Mật khẩu mới phải có tối thiểu 8 ký tự.' });
       }
 
-      await ensureAccountsFresh();
-      const acc = accounts.get(req.authAccount!.id) ?? req.authAccount!;
+      const acc = (await findAccountById(req.authAccount!.id)) ?? req.authAccount!;
       if (acc.passwordHash && verifyPassword(newPassword, acc.passwordHash)) {
         return res.status(400).json({
           error: 'Mật khẩu mới phải khác mật khẩu tạm thời ban đầu.',
         });
       }
 
-      acc.passwordHash = hashPassword(newPassword);
-      acc.mustChangePassword = false;
-      acc.updatedAt = new Date().toISOString();
-      accounts.set(acc.id, acc);
-      await saveAccounts();
+      const updated: ServerAccount = {
+        ...acc,
+        passwordHash: hashPassword(newPassword),
+        mustChangePassword: false,
+        updatedAt: new Date().toISOString(),
+      };
+      await upsertAccount(updated);
 
-      return res.json({ user: sanitizePublicAccount(acc) });
+      return res.json({ user: sanitizePublicAccount(updated) });
     });
   }),
 );
@@ -1087,10 +1244,8 @@ apiApp.get(
   requireAuth,
   requireAdmin,
   asyncHandler(async (_req, res) => {
-    await ensureAccountsFresh();
-    const list = Array.from(accounts.values())
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-      .map(sanitizePublicAccount);
+    const all = await listAllAccounts();
+    const list = all.map(sanitizePublicAccount);
     return res.json({ users: list });
   }),
 );
@@ -1102,7 +1257,6 @@ apiApp.post(
   requireAdmin,
   asyncHandler(async (req, res) => {
     return withKeyLock(KEY_ACCOUNTS, async () => {
-      await ensureAccountsFresh();
       const body = (req.body ?? {}) as {
         id?: unknown;
         username?: unknown;
@@ -1119,7 +1273,7 @@ apiApp.post(
       };
 
       const existingId = typeof body.id === 'string' && body.id.trim() ? body.id.trim() : '';
-      const existing = existingId ? accounts.get(existingId) : undefined;
+      const existing = existingId ? await findAccountById(existingId) : null;
       const isCreate = !existing;
 
       const username = normalizeUsername(
@@ -1145,10 +1299,9 @@ apiApp.post(
       }
 
       // Ensure username uniqueness
-      for (const acc of accounts.values()) {
-        if (acc.username.toLowerCase() === username.toLowerCase() && acc.id !== existing?.id) {
-          return res.status(409).json({ error: `Tên tài khoản "${username}" đã tồn tại.` });
-        }
+      const duplicateByUsername = await findAccountByUsername(username);
+      if (duplicateByUsername && duplicateByUsername.id !== existing?.id) {
+        return res.status(409).json({ error: `Tên tài khoản "${username}" đã tồn tại.` });
       }
 
       const now = new Date().toISOString();
@@ -1203,8 +1356,14 @@ apiApp.post(
           createdAt: now,
           updatedAt: now,
         };
-        accounts.set(id, created);
-        await saveAccounts();
+        try {
+          await upsertAccount(created);
+        } catch (err) {
+          if ((err as { code?: string })?.code === '23505') {
+            return res.status(409).json({ error: `Tên tài khoản "${username}" đã tồn tại.` });
+          }
+          throw err;
+        }
         return res.status(201).json({ user: sanitizePublicAccount(created) });
       }
 
@@ -1223,8 +1382,14 @@ apiApp.post(
         status,
         updatedAt: now,
       };
-      accounts.set(updated.id, updated);
-      await saveAccounts();
+      try {
+        await upsertAccount(updated);
+      } catch (err) {
+        if ((err as { code?: string })?.code === '23505') {
+          return res.status(409).json({ error: `Tên tài khoản "${username}" đã tồn tại.` });
+        }
+        throw err;
+      }
       return res.json({ user: sanitizePublicAccount(updated) });
     });
   }),
@@ -1237,9 +1402,8 @@ apiApp.post(
   requireAdmin,
   asyncHandler(async (req, res) => {
     return withKeyLock(KEY_ACCOUNTS, async () => {
-      await ensureAccountsFresh();
       const id = req.params.id;
-      const target = accounts.get(id);
+      const target = await findAccountById(id);
       if (!target) {
         return res.status(404).json({ error: 'Không tìm thấy tài khoản cần cấp lại mật khẩu.' });
       }
@@ -1251,14 +1415,16 @@ apiApp.post(
       }
 
       const now = new Date().toISOString();
-      target.passwordHash = hashPassword(tempPassword);
-      target.mustChangePassword = true;
-      target.passwordResetAt = now;
-      target.updatedAt = now;
-      accounts.set(target.id, target);
-      await saveAccounts();
+      const updated: ServerAccount = {
+        ...target,
+        passwordHash: hashPassword(tempPassword),
+        mustChangePassword: true,
+        passwordResetAt: now,
+        updatedAt: now,
+      };
+      await upsertAccount(updated);
 
-      return res.json({ user: sanitizePublicAccount(target) });
+      return res.json({ user: sanitizePublicAccount(updated) });
     });
   }),
 );
