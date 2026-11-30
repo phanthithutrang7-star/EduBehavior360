@@ -18,8 +18,10 @@ import {
   Menu,
   PenSquare,
   Plus,
+  Repeat2,
   Search,
   Settings,
+  UserCheck,
   Users,
   X,
 } from 'lucide-react';
@@ -57,6 +59,8 @@ const ROLE_LABELS: Record<UserRole, string> = {
 export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const {
     activeUser,
+    switchTeacherWorkspace,
+    openWorkspaceChooser,
     isFirestoreSynced,
     currentPage,
     navigate,
@@ -83,6 +87,9 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
   const searchBoxRef = useRef<HTMLDivElement>(null);
 
   const role = activeUser?.role ?? 'ADMIN';
+  const canSwitchTeacherMode = Boolean(
+    activeUser?.teacherRoles && activeUser.teacherRoles.length > 1,
+  );
   const openAlertCount = visibleAlerts.filter((a) => a.status !== 'RESOLVED').length;
 
   useEffect(() => {
@@ -260,6 +267,56 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
           {collapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
         </button>
       </div>
+
+      {/* Dual-Role Teacher Workspace Switcher inside Navy Sidebar */}
+      {canSwitchTeacherMode && (
+        <div className="px-3 pb-2 shrink-0">
+          {!collapsed ? (
+            <div className="p-1 rounded-xl bg-white/10 border border-white/12 grid grid-cols-2 gap-1">
+              <button
+                type="button"
+                onClick={() => {
+                  if (role !== 'GVCN') switchTeacherWorkspace('GVCN');
+                  onItemClick?.();
+                }}
+                className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                  role === 'GVCN'
+                    ? 'bg-white text-[#0E244D] shadow-xs'
+                    : 'text-blue-100/80 hover:text-white hover:bg-white/10'
+                }`}
+              >
+                <UserCheck className="w-3.5 h-3.5" />
+                GVCN
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (role !== 'GVBM') switchTeacherWorkspace('GVBM');
+                  onItemClick?.();
+                }}
+                className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                  role === 'GVBM'
+                    ? 'bg-[#22C55E] text-white shadow-xs'
+                    : 'text-blue-100/80 hover:text-white hover:bg-white/10'
+                }`}
+              >
+                <GraduationCap className="w-3.5 h-3.5" />
+                GVBM
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              title={`Đang ở chế độ ${role} — Bấm để chuyển sang ${role === 'GVCN' ? 'GVBM' : 'GVCN'}`}
+              onClick={() => switchTeacherWorkspace(role === 'GVCN' ? 'GVBM' : 'GVCN')}
+              className="w-full py-2 rounded-xl bg-white/12 hover:bg-white/20 text-white flex flex-col items-center justify-center gap-0.5 text-[10px] font-extrabold cursor-pointer"
+            >
+              <Repeat2 className="w-4 h-4" />
+              <span>{role}</span>
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Navigation Items */}
       <nav className="relative z-10 flex-1 overflow-y-auto sidebar-scroll px-3 py-1.5 space-y-1">
@@ -541,8 +598,44 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             </div>
           </div>
 
-          {/* Right: Quick Entry + Bell + Profile */}
+          {/* Right: Workspace Switcher + Quick Entry + Bell + Profile */}
           <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+            {canSwitchTeacherMode && (
+              <div
+                className="hidden md:inline-flex items-center p-1 rounded-full bg-[#EEF4FD] border border-slate-200/90"
+                role="group"
+                aria-label="Chuyển đổi phân hệ GVCN và GVBM"
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (role !== 'GVCN') switchTeacherWorkspace('GVCN');
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer ${
+                    role === 'GVCN'
+                      ? 'bg-[#2563EB] text-white shadow-xs'
+                      : 'text-slate-600 hover:text-[#172B4D]'
+                  }`}
+                >
+                  <UserCheck className="w-3.5 h-3.5" />
+                  GVCN
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (role !== 'GVBM') switchTeacherWorkspace('GVBM');
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer ${
+                    role === 'GVBM'
+                      ? 'bg-[#16A34A] text-white shadow-xs'
+                      : 'text-slate-600 hover:text-[#172B4D]'
+                  }`}
+                >
+                  <GraduationCap className="w-3.5 h-3.5" />
+                  GVBM
+                </button>
+              </div>
+            )}
 
             {canQuickEntry && (
               <Button
@@ -671,9 +764,35 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                       {activeUser?.username ? `TK: ${activeUser.username}` : activeUser?.email}
                     </p>
                     <p className="text-[11px] text-[#2563EB] font-semibold mt-1.5">
-                      {ROLE_LABELS[role]}
+                      Phân hệ hiện tại: {ROLE_LABELS[role]}
                     </p>
                   </div>
+                  {canSwitchTeacherMode && (
+                    <div className="py-1 border-b border-slate-100 space-y-0.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAccountOpen(false);
+                          switchTeacherWorkspace(role === 'GVCN' ? 'GVBM' : 'GVCN');
+                        }}
+                        className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold text-[#172B4D] hover:bg-[#EAF2FF] transition-colors cursor-pointer"
+                      >
+                        <Repeat2 className="w-4 h-4 text-[#2563EB]" />
+                        Chuyển sang {role === 'GVCN' ? 'Giáo viên Bộ môn (GVBM)' : 'Giáo viên Chủ nhiệm (GVCN)'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAccountOpen(false);
+                          openWorkspaceChooser();
+                        }}
+                        className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-medium text-slate-600 hover:bg-slate-50 transition-colors cursor-pointer"
+                      >
+                        <Layers className="w-4 h-4 text-slate-400" />
+                        Màn hình chọn phân hệ GVCN / GVBM
+                      </button>
+                    </div>
+                  )}
                   <button
                     type="button"
                     onClick={() => {

@@ -1,4 +1,6 @@
 export type UserRole = 'ADMIN' | 'BGH' | 'GVCN' | 'GVBM' | 'PARENT';
+export type TeacherMode = 'GVCN' | 'GVBM';
+export type LoginRoleGroup = 'BGH' | 'TEACHER' | 'ADMIN' | 'PARENT';
 
 export type EducationLevel = 'THCS' | 'THPT';
 
@@ -242,6 +244,7 @@ export interface UserAccount {
   displayName: string;
   email: string;
   role: UserRole;
+  teacherRoles?: TeacherMode[];
   homeroomClassId?: string;
   assignedClassIds?: string[];
   subject?: string;
@@ -296,6 +299,7 @@ export interface Teacher {
   code: string;
   fullName: string;
   role: 'ADMIN' | 'BGH' | 'GVCN' | 'GVBM';
+  teacherRoles?: TeacherMode[];
   subject: string;
   homeroomClassId?: string;
   homeroomClassName?: string;

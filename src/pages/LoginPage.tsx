@@ -16,13 +16,13 @@ import {
   Users,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { UserRole } from '../types';
+import { LoginRoleGroup } from '../types';
 import { Button, FieldLabel, inputCls } from '../components/ui/Primitives';
 
 const CAMPUS_MOCKUP_ASSET = '/assets/aistudio/fc60c59f-07f8-41d1-9be1-cd3e1dfada12_3b532c94.png';
 
 const LOGIN_ROLES: {
-  role: UserRole;
+  role: LoginRoleGroup;
   label: string;
   circleBg: string;
   icon: React.ReactNode;
@@ -34,16 +34,10 @@ const LOGIN_ROLES: {
     icon: <BarChart3 className="w-5 h-5 text-[#2563EB]" />,
   },
   {
-    role: 'GVCN',
-    label: 'GVCN',
+    role: 'TEACHER',
+    label: 'Giáo viên (GVCN / GVBM)',
     circleBg: 'bg-[#E6F6FF]',
     icon: <UserCheck className="w-5 h-5 text-[#0EA5E9]" />,
-  },
-  {
-    role: 'GVBM',
-    label: 'GVBM',
-    circleBg: 'bg-[#EAF9EE]',
-    icon: <GraduationCap className="w-5 h-5 text-[#22C55E]" />,
   },
   {
     role: 'ADMIN',
@@ -122,7 +116,7 @@ const EduBehaviorOrangeMark: React.FC = () => (
 export const LoginPage: React.FC = () => {
   const { adminClaimed, bootstrapAdmin, loginWithCredentials } = useApp();
 
-  const [selectedRole, setSelectedRole] = useState<UserRole | null>(null);
+  const [selectedRole, setSelectedRole] = useState<LoginRoleGroup | null>(null);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -137,7 +131,7 @@ export const LoginPage: React.FC = () => {
   const selectedRoleItem = LOGIN_ROLES.find((r) => r.role === selectedRole) || null;
   const needsAdminBootstrap = selectedRole === 'ADMIN' && !adminClaimed;
 
-  const handleSelectRole = (role: UserRole) => {
+  const handleSelectRole = (role: LoginRoleGroup) => {
     setSelectedRole(role);
     setError('');
     setUsername(role === 'ADMIN' && !adminClaimed ? 'admin' : '');
@@ -311,10 +305,10 @@ export const LoginPage: React.FC = () => {
                 </div>
                 <div className="min-w-0">
                   <p className="text-[15px] font-extrabold text-white leading-snug tabular-nums font-display">
-                    5 vai trò
+                    1 TK Giáo viên
                   </p>
                   <p className="text-[11.5px] text-blue-100/85 mt-0.5 leading-snug">
-                    BGH · GVCN · GVBM · Admin · PHHS
+                    BGH · GV (CN/BM) · Admin · PHHS
                   </p>
                 </div>
               </div>
@@ -648,7 +642,9 @@ export const LoginPage: React.FC = () => {
                       Đăng nhập · {selectedRoleItem?.label}
                     </h2>
                     <p className="text-xs text-slate-500 mt-1">
-                      Nhập tài khoản và mật khẩu do Quản trị hệ thống cấp.
+                      {selectedRole === 'TEACHER'
+                        ? 'Đăng nhập bằng 1 tài khoản giáo viên duy nhất, sau đó chọn phân hệ GVCN hoặc GVBM.'
+                        : 'Nhập tài khoản và mật khẩu do Quản trị hệ thống cấp.'}
                     </p>
                   </div>
 

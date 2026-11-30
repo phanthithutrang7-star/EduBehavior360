@@ -5,6 +5,7 @@ import { Layout } from './components/Layout';
 import { QuickEntryModal } from './components/QuickEntryModal';
 import { ViolationDetailDrawer } from './components/ViolationDetailDrawer';
 import { FirstLoginPasswordModal } from './components/FirstLoginPasswordModal';
+import { TeacherWorkspaceChooser } from './components/TeacherWorkspaceChooser';
 import { LoginPage } from './pages/LoginPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { StudentsPage } from './pages/StudentsPage';
@@ -22,7 +23,7 @@ import { AdminPage } from './pages/AdminPage';
 import { ParentPortalPage } from './pages/ParentPortalPage';
 
 const AppContent: React.FC = () => {
-  const { authReady, activeUser, currentPage } = useApp();
+  const { authReady, activeUser, needsWorkspaceChoice, currentPage } = useApp();
 
   if (!authReady) {
     return (
@@ -37,6 +38,15 @@ const AppContent: React.FC = () => {
 
   if (!activeUser) {
     return <LoginPage />;
+  }
+
+  if (needsWorkspaceChoice) {
+    return (
+      <>
+        <TeacherWorkspaceChooser />
+        <FirstLoginPasswordModal />
+      </>
+    );
   }
 
   const renderPage = () => {

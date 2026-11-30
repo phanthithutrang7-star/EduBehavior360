@@ -23,6 +23,7 @@ import {
   SchoolYear,
   SystemSetting,
   Teacher,
+  TeacherMode,
   UserAccount,
   UserRole,
   renderParentMessageTemplate,
@@ -83,7 +84,7 @@ export const AdminPage: React.FC<{ section: AdminSection }> = ({ section }) => {
   const [lastProvisionedNotice, setLastProvisionedNotice] = useState<{
     fullName: string;
     username: string;
-    role: Teacher['role'];
+    roleLabel: string;
   } | null>(null);
 
   // User modal
@@ -175,16 +176,43 @@ export const AdminPage: React.FC<{ section: AdminSection }> = ({ section }) => {
     const modalLinkedAccount = findLinkedAccount(tchForm);
     const derivedModalUsername = normalizeCodeToUsername(tchForm.code);
 
+    const getTeacherModes = (t: Partial<Teacher>): TeacherMode[] => {
+      if (t.role !== 'GVCN' && t.role !== 'GVBM') return [];
+      if (Array.isArray(t.teacherRoles) && t.teacherRoles.length > 0) return t.teacherRoles;
+      return t.role === 'GVCN' ? ['GVCN', 'GVBM'] : ['GVBM'];
+    };
+
+    const toggleTeacherMode = (mode: TeacherMode) => {
+      setTchForm((prev) => {
+        const cur = Array.isArray(prev.teacherRoles) ? prev.teacherRoles : getTeacherModes(prev);
+        const next = cur.includes(mode) ? cur.filter((m) => m !== mode) : [...cur, mode];
+        const ordered: TeacherMode[] = [];
+        if (next.includes('GVCN')) ordered.push('GVCN');
+        if (next.includes('GVBM')) ordered.push('GVBM');
+        return {
+          ...prev,
+          teacherRoles: ordered,
+          role: ordered.includes('GVCN') ? 'GVCN' : 'GVBM',
+        };
+      });
+    };
+
     const openTeacherModal = (teacher?: Teacher) => {
       if (teacher) {
-        setTchForm({ ...teacher });
+        const isTeacherAcc = teacher.role === 'GVCN' || teacher.role === 'GVBM';
+        setTchForm({
+          ...teacher,
+          teacherRoles: isTeacherAcc ? getTeacherModes(teacher) : undefined,
+        });
       } else {
         const nextNum = String(teachers.length + 1).padStart(3, '0');
         setTchForm({
           code: `GV${nextNum}`,
           fullName: '',
-          role: 'GVBM',
+          role: 'GVCN',
+          teacherRoles: ['GVCN', 'GVBM'],
           subject: '',
+          homeroomClassId: '',
           assignedClassIds: [],
           status: 'ACTIVE',
         });
@@ -267,11 +295,11 @@ export const AdminPage: React.FC<{ section: AdminSection }> = ({ section }) => {
             <div className="flex items-start gap-2.5">
               <ShieldCheck className="w-4 h-4 text-[#16A34A] shrink-0 mt-0.5" />
               <p className="leading-relaxed">
-                Đã tự động tạo tài khoản cho <strong>{lastProvisionedNotice.fullName}</strong>: tên đăng nhập{' '}
+                Đã tự động tạo 1 tài khoản duy nhất cho <strong>{lastProvisionedNotice.fullName}</strong>: tên đăng nhập{' '}
                 <strong className="font-mono px-1.5 py-0.5 rounded bg-white border border-emerald-200">
                   {lastProvisionedNotice.username}
                 </strong>{' '}
-                (vai trò <strong>{ROLE_LABELS[lastProvisionedNotice.role]}</strong>). Giáo viên sẽ bắt buộc đổi sang mật khẩu riêng ở lần đăng nhập đầu tiên.
+                (phân hệ <strong>{lastProvisionedNotice.roleLabel}</strong>). Giáo viên sẽ bắt buộc đổi sang mật khẩu riêng ở lần đăng nhập đầu tiên.
               </p>
             </div>
             <button
@@ -351,7 +379,11 @@ export const AdminPage: React.FC<{ section: AdminSection }> = ({ section }) => {
                           </button>
                         )}
                       </td>
-                      <td className="py-3 px-4 text-xs font-bold text-[#2563EB]">{t.role}</td>
+                      <td className="py-3 px-4 text-xs font-bold text-[#2563EB]">
+                        {t.role === 'GVCN' || t.role === 'GVBM'
+                          ? getTeacherModes(t).join(' · ')
+                          : t.role}
+                      </td>
                       <td className="py-3 px-4 text-slate-600">{t.subject}</td>
                       <td className="py-3 px-4 text-xs text-slate-600">
                         {t.homeroomClassName && (
@@ -398,6 +430,13 @@ export const AdminPage: React.FC<{ section: AdminSection }> = ({ section }) => {
                 return;
               }
 
+              const isTeacherAcc = tchForm.role === 'GVCN' || tchForm.role === 'GVBM';
+              const selectedModes = isTeacherAcc ? tchForm.teacherRoles || [] : [];
+              if (isTeacherAcc && selectedModes.length === 0) {
+                setTchError('Vui lòng chọn ít nhất 1 phân hệ cho giáo viên (GVCN và/hoặc GVBM).');
+                return;
+              }
+
               const willCreateAccount = !modalLinkedAccount && tchAutoAccount;
               const effectivePwd = tchModalPassword.trim();
               if (willCreateAccount && !hasEnvTeacherPassword && effectivePwd.length < 6) {
@@ -407,18 +446,27 @@ export const AdminPage: React.FC<{ section: AdminSection }> = ({ section }) => {
                 return;
               }
 
-              const cls = classes.find((c) => c.id === tchForm.homeroomClassId);
+              const hasGvcn = selectedModes.includes('GVCN');
+              const hasGvbm = selectedModes.includes('GVBM');
+              const cls = hasGvcn ? classes.find((c) => c.id === tchForm.homeroomClassId) : undefined;
+              const resolvedRole: Teacher['role'] = isTeacherAcc
+                ? hasGvcn
+                  ? 'GVCN'
+                  : 'GVBM'
+                : tchForm.role || 'BGH';
+
               setTchSaving(true);
               const res = await saveTeacher(
                 {
                   id: tchForm.id,
                   code: tchForm.code.trim(),
                   fullName: tchForm.fullName.trim(),
-                  role: tchForm.role || 'GVBM',
+                  role: resolvedRole,
+                  teacherRoles: isTeacherAcc ? selectedModes : undefined,
                   subject: tchForm.subject.trim(),
                   homeroomClassId: cls?.id,
                   homeroomClassName: cls?.code,
-                  assignedClassIds: tchForm.assignedClassIds || [],
+                  assignedClassIds: hasGvbm ? tchForm.assignedClassIds || [] : [],
                   userId: tchForm.userId,
                   status: tchForm.status || 'ACTIVE',
                 },
@@ -442,7 +490,7 @@ export const AdminPage: React.FC<{ section: AdminSection }> = ({ section }) => {
                 setLastProvisionedNotice({
                   fullName: tchForm.fullName.trim(),
                   username: res.createdUsername,
-                  role: tchForm.role || 'GVBM',
+                  roleLabel: isTeacherAcc ? selectedModes.join(' + ') : ROLE_LABELS[resolvedRole],
                 });
               }
 
@@ -469,21 +517,87 @@ export const AdminPage: React.FC<{ section: AdminSection }> = ({ section }) => {
                 />
               </div>
               <div>
-                <FieldLabel required>Vai trò</FieldLabel>
+                <FieldLabel required>Nhóm tài khoản</FieldLabel>
                 <select
-                  value={tchForm.role || 'GVBM'}
-                  onChange={(e) =>
-                    setTchForm((p) => ({ ...p, role: e.target.value as Teacher['role'] }))
+                  value={
+                    tchForm.role === 'GVCN' || tchForm.role === 'GVBM'
+                      ? 'TEACHER'
+                      : tchForm.role || 'TEACHER'
                   }
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val === 'TEACHER') {
+                      setTchForm((p) => ({
+                        ...p,
+                        role: 'GVCN',
+                        teacherRoles:
+                          p.teacherRoles && p.teacherRoles.length > 0
+                            ? p.teacherRoles
+                            : ['GVCN', 'GVBM'],
+                      }));
+                    } else {
+                      setTchForm((p) => ({
+                        ...p,
+                        role: val as 'BGH' | 'ADMIN',
+                        teacherRoles: undefined,
+                      }));
+                    }
+                  }}
                   className={inputCls}
                 >
-                  <option value="GVCN">GVCN (Chủ nhiệm)</option>
-                  <option value="GVBM">GVBM (Bộ môn)</option>
+                  <option value="TEACHER">Giáo viên (GVCN / GVBM)</option>
                   <option value="BGH">BGH (Ban Giám Hiệu)</option>
                   <option value="ADMIN">ADMIN (Quản trị)</option>
                 </select>
               </div>
             </div>
+
+            {(tchForm.role === 'GVCN' || tchForm.role === 'GVBM') && (
+              <div className="p-3.5 rounded-xl bg-slate-50/90 border border-slate-200/90 space-y-2.5">
+                <FieldLabel required>
+                  Phân hệ giáo viên được truy cập (dùng chung 1 tài khoản)
+                </FieldLabel>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <label
+                    className={`flex items-start gap-2.5 p-2.5 rounded-xl border cursor-pointer transition-colors ${
+                      (tchForm.teacherRoles || []).includes('GVCN')
+                        ? 'bg-[#EAF2FF] border-[#2563EB] text-[#0B2249]'
+                        : 'bg-white border-slate-200 text-slate-600'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      className="mt-0.5"
+                      checked={(tchForm.teacherRoles || []).includes('GVCN')}
+                      onChange={() => toggleTeacherMode('GVCN')}
+                    />
+                    <div className="text-xs">
+                      <span className="font-bold block">Giáo viên Chủ nhiệm (GVCN)</span>
+                      <span className="text-[11px] text-slate-500">Quản lý lớp CN, điểm tháng, TT22</span>
+                    </div>
+                  </label>
+                  <label
+                    className={`flex items-start gap-2.5 p-2.5 rounded-xl border cursor-pointer transition-colors ${
+                      (tchForm.teacherRoles || []).includes('GVBM')
+                        ? 'bg-[#EAF9EE] border-[#16A34A] text-[#0B2249]'
+                        : 'bg-white border-slate-200 text-slate-600'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      className="mt-0.5"
+                      checked={(tchForm.teacherRoles || []).includes('GVBM')}
+                      onChange={() => toggleTeacherMode('GVBM')}
+                    />
+                    <div className="text-xs">
+                      <span className="font-bold block">Giáo viên Bộ môn (GVBM)</span>
+                      <span className="text-[11px] text-slate-500">Ghi nhận lỗi nhanh các lớp dạy</span>
+                    </div>
+                  </label>
+                </div>
+              </div>
+            )}
+
             <div>
               <FieldLabel required>Họ và tên</FieldLabel>
               <input
@@ -494,7 +608,8 @@ export const AdminPage: React.FC<{ section: AdminSection }> = ({ section }) => {
                 className={inputCls}
               />
             </div>
-            <div className="grid grid-cols-2 gap-4">
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <FieldLabel required>Môn giảng dạy</FieldLabel>
                 <input
@@ -505,53 +620,59 @@ export const AdminPage: React.FC<{ section: AdminSection }> = ({ section }) => {
                   className={inputCls}
                 />
               </div>
-              <div>
-                <FieldLabel>Lớp chủ nhiệm (nếu là GVCN)</FieldLabel>
-                <select
-                  value={tchForm.homeroomClassId || ''}
-                  onChange={(e) => setTchForm((p) => ({ ...p, homeroomClassId: e.target.value }))}
-                  className={inputCls}
-                >
-                  <option value="">Không chủ nhiệm</option>
-                  {classes.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      Lớp {c.code} ({c.educationLevel})
-                    </option>
-                  ))}
-                </select>
-              </div>
+              {(tchForm.role === 'GVCN' || tchForm.role === 'GVBM') &&
+                (tchForm.teacherRoles || []).includes('GVCN') && (
+                  <div>
+                    <FieldLabel>Lớp chủ nhiệm (GVCN)</FieldLabel>
+                    <select
+                      value={tchForm.homeroomClassId || ''}
+                      onChange={(e) => setTchForm((p) => ({ ...p, homeroomClassId: e.target.value }))}
+                      className={inputCls}
+                    >
+                      <option value="">Chọn lớp chủ nhiệm...</option>
+                      {classes.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          Lớp {c.code} ({c.educationLevel})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
             </div>
 
-            <div>
-              <FieldLabel>Các lớp phân công giảng dạy (GVBM)</FieldLabel>
-              <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 p-3 rounded-xl border border-slate-200 bg-slate-50/70 max-h-36 overflow-y-auto">
-                {classes.map((c) => {
-                  const checked = (tchForm.assignedClassIds || []).includes(c.id);
-                  return (
-                    <label
-                      key={c.id}
-                      className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer border ${
-                        checked
-                          ? 'bg-[#EAF2FF] border-[#3B82F6] text-[#172B4D]'
-                          : 'bg-white border-slate-200 text-slate-600'
-                      }`}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={() =>
-                          setTchForm((p) => ({
-                            ...p,
-                            assignedClassIds: toggleClassId(p.assignedClassIds, c.id),
-                          }))
-                        }
-                      />
-                      {c.code}
-                    </label>
-                  );
-                })}
-              </div>
-            </div>
+            {(tchForm.role === 'GVCN' || tchForm.role === 'GVBM') &&
+              (tchForm.teacherRoles || []).includes('GVBM') && (
+                <div>
+                  <FieldLabel>Các lớp phân công giảng dạy (GVBM)</FieldLabel>
+                  <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 p-3 rounded-xl border border-slate-200 bg-slate-50/70 max-h-36 overflow-y-auto">
+                    {classes.map((c) => {
+                      const checked = (tchForm.assignedClassIds || []).includes(c.id);
+                      return (
+                        <label
+                          key={c.id}
+                          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer border ${
+                            checked
+                              ? 'bg-[#EAF2FF] border-[#3B82F6] text-[#172B4D]'
+                              : 'bg-white border-slate-200 text-slate-600'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() =>
+                              setTchForm((p) => ({
+                                ...p,
+                                assignedClassIds: toggleClassId(p.assignedClassIds, c.id),
+                              }))
+                            }
+                          />
+                          {c.code}
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
             {/* Automatic Login Account Provisioning Box */}
             <div className="p-3.5 rounded-xl bg-[#F8FBFF] border border-blue-200/70 space-y-3">
@@ -684,13 +805,34 @@ export const AdminPage: React.FC<{ section: AdminSection }> = ({ section }) => {
       );
     });
 
+    const getUserTeacherModes = (u: Partial<UserAccount>): TeacherMode[] => {
+      if (u.role !== 'GVCN' && u.role !== 'GVBM') return [];
+      if (Array.isArray(u.teacherRoles) && u.teacherRoles.length > 0) return u.teacherRoles;
+      return u.role === 'GVCN' ? ['GVCN', 'GVBM'] : ['GVBM'];
+    };
+
+    const toggleUserTeacherMode = (mode: TeacherMode) => {
+      setUsrForm((prev) => {
+        const cur = Array.isArray(prev.teacherRoles) ? prev.teacherRoles : getUserTeacherModes(prev);
+        const next = cur.includes(mode) ? cur.filter((m) => m !== mode) : [...cur, mode];
+        const ordered: TeacherMode[] = [];
+        if (next.includes('GVCN')) ordered.push('GVCN');
+        if (next.includes('GVBM')) ordered.push('GVBM');
+        return {
+          ...prev,
+          teacherRoles: ordered,
+          role: ordered.includes('GVCN') ? 'GVCN' : 'GVBM',
+        };
+      });
+    };
+
     return (
       <div className="space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h1 className="text-2xl font-extrabold text-[#172B4D]">Quản lý Tài khoản & Phân quyền</h1>
             <p className="text-sm text-slate-500 mt-0.5">
-              Tạo tài khoản (TK & MK) cho 5 vai trò: BGH, GVCN, GVBM, Quản trị hệ thống và PHHS.
+              Mỗi giáo viên dùng 1 tài khoản duy nhất (kiêm GVCN và/hoặc GVBM); cùng các tài khoản BGH, Quản trị và PHHS.
             </p>
           </div>
           <Button
@@ -700,6 +842,7 @@ export const AdminPage: React.FC<{ section: AdminSection }> = ({ section }) => {
                 displayName: '',
                 email: '',
                 role: 'GVCN',
+                teacherRoles: ['GVCN', 'GVBM'],
                 subject: '',
                 homeroomClassId: '',
                 assignedClassIds: [],
@@ -786,26 +929,31 @@ export const AdminPage: React.FC<{ section: AdminSection }> = ({ section }) => {
                         <div className="text-[11px] text-slate-400">{u.email}</div>
                       </td>
                       <td className="py-3 px-4 text-xs font-bold text-[#2563EB]">
-                        {ROLE_LABELS[u.role]}
+                        {u.role === 'GVCN' || u.role === 'GVBM'
+                          ? getUserTeacherModes(u).join(' · ')
+                          : ROLE_LABELS[u.role]}
                       </td>
-                      <td className="py-3 px-4 text-xs text-slate-600 max-w-[240px]">
-                        {u.role === 'GVCN' && (
-                          <span>
-                            {homeroomCls ? (
-                              <strong className="text-[#172B4D]">CN: Lớp {homeroomCls}</strong>
-                            ) : (
-                              <span className="text-amber-600">Chưa gán lớp CN</span>
+                      <td className="py-3 px-4 text-xs text-slate-600 max-w-[260px]">
+                        {(u.role === 'GVCN' || u.role === 'GVBM') && (
+                          <div className="space-y-0.5">
+                            {getUserTeacherModes(u).includes('GVCN') && (
+                              <div>
+                                {homeroomCls ? (
+                                  <strong className="text-[#172B4D]">CN: Lớp {homeroomCls}</strong>
+                                ) : (
+                                  <span className="text-amber-600">Chưa gán lớp CN</span>
+                                )}
+                              </div>
                             )}
-                            {u.subject ? ` · Môn ${u.subject}` : ''}
-                          </span>
-                        )}
-                        {u.role === 'GVBM' && (
-                          <span>
-                            {u.subject ? `Môn ${u.subject} · ` : ''}
-                            {assignedLabels.length > 0
-                              ? `Dạy: ${assignedLabels.join(', ')}`
-                              : 'Chưa gán lớp'}
-                          </span>
+                            {getUserTeacherModes(u).includes('GVBM') && (
+                              <div>
+                                {u.subject ? `Môn ${u.subject} · ` : ''}
+                                {assignedLabels.length > 0
+                                  ? `Dạy: ${assignedLabels.join(', ')}`
+                                  : 'Tất cả lớp bộ môn'}
+                              </div>
+                            )}
+                          </div>
                         )}
                         {u.role === 'PARENT' && (
                           <span>
@@ -836,7 +984,11 @@ export const AdminPage: React.FC<{ section: AdminSection }> = ({ section }) => {
                         <button
                           type="button"
                           onClick={() => {
-                            setUsrForm({ ...u });
+                            const isTeacherAcc = u.role === 'GVCN' || u.role === 'GVBM';
+                            setUsrForm({
+                              ...u,
+                              teacherRoles: isTeacherAcc ? getUserTeacherModes(u) : undefined,
+                            });
                             setUsrInitialPassword('');
                             setShowUsrPwd(false);
                             setUsrError('');
@@ -912,6 +1064,20 @@ export const AdminPage: React.FC<{ section: AdminSection }> = ({ section }) => {
                 setUsrError('Mật khẩu khởi tạo cần tối thiểu 6 ký tự.');
                 return;
               }
+              const isTeacherAcc = usrForm.role === 'GVCN' || usrForm.role === 'GVBM';
+              const selectedModes = isTeacherAcc ? usrForm.teacherRoles || [] : [];
+              if (isTeacherAcc && selectedModes.length === 0) {
+                setUsrError('Vui lòng chọn ít nhất 1 phân hệ cho giáo viên (GVCN và/hoặc GVBM).');
+                return;
+              }
+              const hasGvcn = selectedModes.includes('GVCN');
+              const hasGvbm = selectedModes.includes('GVBM');
+              const resolvedRole: UserRole = isTeacherAcc
+                ? hasGvcn
+                  ? 'GVCN'
+                  : 'GVBM'
+                : (usrForm.role as UserRole) || 'BGH';
+
               setUsrSaving(true);
               const res = await saveUserAccount({
                 id: usrForm.id,
@@ -919,14 +1085,12 @@ export const AdminPage: React.FC<{ section: AdminSection }> = ({ section }) => {
                 username: uname,
                 displayName: usrForm.displayName.trim(),
                 email: (usrForm.email || '').trim(),
-                role: (usrForm.role as UserRole) || 'GVCN',
-                homeroomClassId: usrForm.role === 'GVCN' ? usrForm.homeroomClassId || undefined : undefined,
-                assignedClassIds: usrForm.role === 'GVBM' ? usrForm.assignedClassIds || [] : [],
-                subject:
-                  usrForm.role === 'GVBM' || usrForm.role === 'GVCN'
-                    ? (usrForm.subject || '').trim()
-                    : undefined,
-                studentIds: usrForm.role === 'PARENT' ? usrForm.studentIds || [] : [],
+                role: resolvedRole,
+                teacherRoles: isTeacherAcc ? selectedModes : undefined,
+                homeroomClassId: hasGvcn ? usrForm.homeroomClassId || undefined : undefined,
+                assignedClassIds: hasGvbm ? usrForm.assignedClassIds || [] : [],
+                subject: isTeacherAcc ? (usrForm.subject || '').trim() : undefined,
+                studentIds: resolvedRole === 'PARENT' ? usrForm.studentIds || [] : [],
                 mustChangePassword: usrForm.id ? usrForm.mustChangePassword : true,
                 status: usrForm.status || 'ACTIVE',
                 initialPassword: usrForm.id ? undefined : usrInitialPassword,
@@ -959,25 +1123,92 @@ export const AdminPage: React.FC<{ section: AdminSection }> = ({ section }) => {
                       username: e.target.value.replace(/\s+/g, '').toLowerCase(),
                     }))
                   }
-                  placeholder="vd: gvcn8a1, bgh01, ph_hs01"
+                  placeholder="vd: gv001, bgh01, ph_hs01"
                   className={`${inputCls} font-mono`}
                 />
               </div>
               <div>
-                <FieldLabel required>Vai trò</FieldLabel>
+                <FieldLabel required>Nhóm vai trò</FieldLabel>
                 <select
-                  value={usrForm.role || 'GVCN'}
-                  onChange={(e) => setUsrForm((p) => ({ ...p, role: e.target.value as UserRole }))}
+                  value={
+                    usrForm.role === 'GVCN' || usrForm.role === 'GVBM'
+                      ? 'TEACHER'
+                      : usrForm.role || 'TEACHER'
+                  }
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val === 'TEACHER') {
+                      setUsrForm((p) => ({
+                        ...p,
+                        role: 'GVCN',
+                        teacherRoles:
+                          p.teacherRoles && p.teacherRoles.length > 0
+                            ? p.teacherRoles
+                            : ['GVCN', 'GVBM'],
+                      }));
+                    } else {
+                      setUsrForm((p) => ({
+                        ...p,
+                        role: val as UserRole,
+                        teacherRoles: undefined,
+                      }));
+                    }
+                  }}
                   className={inputCls}
                 >
-                  {(['BGH', 'GVCN', 'GVBM', 'ADMIN', 'PARENT'] as UserRole[]).map((r) => (
-                    <option key={r} value={r}>
-                      {ROLE_LABELS[r]}
-                    </option>
-                  ))}
+                  <option value="TEACHER">Giáo viên (GVCN / GVBM)</option>
+                  <option value="BGH">BGH</option>
+                  <option value="ADMIN">Quản trị hệ thống</option>
+                  <option value="PARENT">PHHS</option>
                 </select>
               </div>
             </div>
+
+            {(usrForm.role === 'GVCN' || usrForm.role === 'GVBM') && (
+              <div className="p-3.5 rounded-xl bg-slate-50/90 border border-slate-200/90 space-y-2.5">
+                <FieldLabel required>
+                  Phân hệ giáo viên được truy cập (1 tài khoản duy nhất)
+                </FieldLabel>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <label
+                    className={`flex items-start gap-2.5 p-2.5 rounded-xl border cursor-pointer transition-colors ${
+                      (usrForm.teacherRoles || []).includes('GVCN')
+                        ? 'bg-[#EAF2FF] border-[#2563EB] text-[#0B2249]'
+                        : 'bg-white border-slate-200 text-slate-600'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      className="mt-0.5"
+                      checked={(usrForm.teacherRoles || []).includes('GVCN')}
+                      onChange={() => toggleUserTeacherMode('GVCN')}
+                    />
+                    <div className="text-xs">
+                      <span className="font-bold block">Giáo viên Chủ nhiệm (GVCN)</span>
+                      <span className="text-[11px] text-slate-500">Quản lý lớp CN &amp; báo cáo</span>
+                    </div>
+                  </label>
+                  <label
+                    className={`flex items-start gap-2.5 p-2.5 rounded-xl border cursor-pointer transition-colors ${
+                      (usrForm.teacherRoles || []).includes('GVBM')
+                        ? 'bg-[#EAF9EE] border-[#16A34A] text-[#0B2249]'
+                        : 'bg-white border-slate-200 text-slate-600'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      className="mt-0.5"
+                      checked={(usrForm.teacherRoles || []).includes('GVBM')}
+                      onChange={() => toggleUserTeacherMode('GVBM')}
+                    />
+                    <div className="text-xs">
+                      <span className="font-bold block">Giáo viên Bộ môn (GVBM)</span>
+                      <span className="text-[11px] text-slate-500">Ghi nhận lỗi theo lớp dạy</span>
+                    </div>
+                  </label>
+                </div>
+              </div>
+            )}
 
             {!usrForm.id && (
               <div>
@@ -1030,24 +1261,25 @@ export const AdminPage: React.FC<{ section: AdminSection }> = ({ section }) => {
               </div>
             </div>
 
-            {usrForm.role === 'GVCN' && (
-              <div>
-                <FieldLabel required>Lớp chủ nhiệm</FieldLabel>
-                <select
-                  required
-                  value={usrForm.homeroomClassId || ''}
-                  onChange={(e) => setUsrForm((p) => ({ ...p, homeroomClassId: e.target.value }))}
-                  className={inputCls}
-                >
-                  <option value="">Chọn lớp chủ nhiệm (THCS / THPT)</option>
-                  {classes.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      Lớp {c.code} ({c.educationLevel} · {c.grade})
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
+            {(usrForm.role === 'GVCN' || usrForm.role === 'GVBM') &&
+              (usrForm.teacherRoles || []).includes('GVCN') && (
+                <div>
+                  <FieldLabel required>Lớp chủ nhiệm (GVCN)</FieldLabel>
+                  <select
+                    required
+                    value={usrForm.homeroomClassId || ''}
+                    onChange={(e) => setUsrForm((p) => ({ ...p, homeroomClassId: e.target.value }))}
+                    className={inputCls}
+                  >
+                    <option value="">Chọn lớp chủ nhiệm (THCS / THPT)</option>
+                    {classes.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        Lớp {c.code} ({c.educationLevel} · {c.grade})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
             {(usrForm.role === 'GVBM' || usrForm.role === 'GVCN') && (
               <div>
@@ -1061,38 +1293,39 @@ export const AdminPage: React.FC<{ section: AdminSection }> = ({ section }) => {
               </div>
             )}
 
-            {usrForm.role === 'GVBM' && (
-              <div>
-                <FieldLabel>Phân công lớp giảng dạy</FieldLabel>
-                <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 p-3 rounded-xl border border-slate-200 bg-slate-50/70 max-h-36 overflow-y-auto">
-                  {classes.map((c) => {
-                    const checked = (usrForm.assignedClassIds || []).includes(c.id);
-                    return (
-                      <label
-                        key={c.id}
-                        className={`flex items-center gap-1.5 px-2 py-1 rounded-lg text-xs font-semibold cursor-pointer border ${
-                          checked
-                            ? 'bg-[#EAF2FF] border-[#3B82F6] text-[#172B4D]'
-                            : 'bg-white border-slate-200 text-slate-600'
-                        }`}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() =>
-                            setUsrForm((p) => ({
-                              ...p,
-                              assignedClassIds: toggleClassId(p.assignedClassIds, c.id),
-                            }))
-                          }
-                        />
-                        {c.code}
-                      </label>
-                    );
-                  })}
+            {(usrForm.role === 'GVBM' || usrForm.role === 'GVCN') &&
+              (usrForm.teacherRoles || []).includes('GVBM') && (
+                <div>
+                  <FieldLabel>Phân công lớp giảng dạy (GVBM)</FieldLabel>
+                  <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 p-3 rounded-xl border border-slate-200 bg-slate-50/70 max-h-36 overflow-y-auto">
+                    {classes.map((c) => {
+                      const checked = (usrForm.assignedClassIds || []).includes(c.id);
+                      return (
+                        <label
+                          key={c.id}
+                          className={`flex items-center gap-1.5 px-2 py-1 rounded-lg text-xs font-semibold cursor-pointer border ${
+                            checked
+                              ? 'bg-[#EAF2FF] border-[#3B82F6] text-[#172B4D]'
+                              : 'bg-white border-slate-200 text-slate-600'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() =>
+                              setUsrForm((p) => ({
+                                ...p,
+                                assignedClassIds: toggleClassId(p.assignedClassIds, c.id),
+                              }))
+                            }
+                          />
+                          {c.code}
+                        </label>
+                      );
+                    })}
+                  </div>
                 </div>
-              </div>
-            )}
+              )}
 
             {usrForm.role === 'PARENT' && (
               <div className="space-y-2">
