@@ -19,8 +19,6 @@ import { useApp } from '../context/AppContext';
 import { LoginRoleGroup } from '../types';
 import { Button, FieldLabel, inputCls } from '../components/ui/Primitives';
 
-const CAMPUS_MOCKUP_ASSET = '/assets/aistudio/fc60c59f-07f8-41d1-9be1-cd3e1dfada12_3b532c94.png';
-
 const LOGIN_ROLES: {
   role: LoginRoleGroup;
   label: string;
@@ -53,52 +51,24 @@ const LOGIN_ROLES: {
   },
 ];
 
-const FptSchoolsBrandMark: React.FC = () => (
-  <div className="flex flex-col items-center select-none shrink-0">
-    <svg width="86" height="32" viewBox="0 0 86 32" fill="none" aria-label="FPT Logo">
-      {/* F - Blue */}
-      <path d="M9 3.5H27.5L23 28.5H4.5L9 3.5Z" rx="3" fill="#0B56A4" />
-      <path
-        d="M12.2 22.8L14.3 10.6H22.2L21.7 13.4H16.8L16.3 15.9H20.6L20.1 18.7H15.8L15.1 22.8H12.2Z"
-        fill="white"
-      />
-      {/* P - Orange */}
-      <path d="M33.5 1.5H52.5L47.8 30.5H28.8L33.5 1.5Z" fill="#F37021" />
-      <path
-        d="M36.3 23.2L38.5 10.4H44.4C47 10.4 48.4 11.9 47.9 14.5C47.4 17.3 45.4 18.8 42.6 18.8H40L39.2 23.2H36.3ZM40.5 16.1H42.6C43.9 16.1 44.7 15.5 44.9 14.5C45.1 13.5 44.5 13 43.2 13H41L40.5 16.1Z"
-        fill="white"
-      />
-      {/* T - Green */}
-      <path d="M58.5 3.5H77L72.5 28.5H54L58.5 3.5Z" fill="#00A651" />
-      <path
-        d="M62.5 22.8L64.2 13.4H60.8L61.3 10.6H71.2L70.7 13.4H67.3L65.6 22.8H62.5Z"
-        fill="white"
-      />
-    </svg>
-    <span className="mt-1 text-[13px] font-black tracking-[0.04em] text-[#F37021] leading-none">
-      FPT SCHOOLS
-    </span>
-  </div>
-);
-
 const EduBehaviorOrangeMark: React.FC = () => (
   <div className="flex items-center gap-2.5 select-none shrink-0">
     <svg width="38" height="36" viewBox="0 0 38 36" fill="none" aria-hidden="true">
       {/* Sun rays */}
-      <path d="M19 2V6" stroke="#F37021" strokeWidth="2.4" strokeLinecap="round" />
-      <path d="M10.5 5.5L13 8.2" stroke="#F37021" strokeWidth="2.4" strokeLinecap="round" />
-      <path d="M27.5 5.5L25 8.2" stroke="#F37021" strokeWidth="2.4" strokeLinecap="round" />
+      <path d="M19 2V6" stroke="#FF9B3D" strokeWidth="2.4" strokeLinecap="round" />
+      <path d="M10.5 5.5L13 8.2" stroke="#FF9B3D" strokeWidth="2.4" strokeLinecap="round" />
+      <path d="M27.5 5.5L25 8.2" stroke="#FF9B3D" strokeWidth="2.4" strokeLinecap="round" />
       {/* Head / Rising sun circle */}
-      <circle cx="19" cy="13.5" r="4.2" fill="#1D56B3" />
-      {/* Open book left (Blue) */}
+      <circle cx="19" cy="13.5" r="4.2" fill="#93C5FD" />
+      {/* Open book left (Light Blue) */}
       <path
         d="M4 17.5C9 17.5 14.5 18.8 18.2 21.8V32.5C14.5 29.8 9 28.6 4 28.6V17.5Z"
-        fill="#1D56B3"
+        fill="#60A5FA"
       />
       {/* Open book right (Orange) */}
       <path
         d="M34 17.5C29 17.5 23.5 18.8 19.8 21.8V32.5C23.5 29.8 29 28.6 34 28.6V17.5Z"
-        fill="#F37021"
+        fill="#FF851B"
       />
       {/* Book page accents */}
       <path d="M7.5 21.8C10.5 22 13.5 22.7 15.8 24.1" stroke="white" strokeWidth="1.5" strokeLinecap="round" />
@@ -107,8 +77,8 @@ const EduBehaviorOrangeMark: React.FC = () => (
       <path d="M30.5 25.3C27.5 25.5 24.5 26.2 22.2 27.6" stroke="white" strokeWidth="1.5" strokeLinecap="round" />
     </svg>
     <div className="text-[20px] sm:text-[22px] font-extrabold tracking-tight leading-none font-display whitespace-nowrap">
-      <span className="text-[#0F2C5C]">EduBehavior</span>{' '}
-      <span className="text-[#F37021]">360</span>
+      <span className="text-white">EduBehavior</span>{' '}
+      <span className="text-[#FF851B]">360</span>
     </div>
   </div>
 );
@@ -188,66 +158,27 @@ export const LoginPage: React.FC = () => {
   return (
     <div className="min-h-screen w-full flex flex-col lg:flex-row bg-[#F7FAFF] overflow-x-hidden">
       {/* LEFT HERO PANEL (~57% on desktop) */}
-      <section className="relative lg:w-[56.8%] min-h-[540px] lg:min-h-screen flex flex-col justify-between overflow-hidden bg-gradient-to-b from-[#E5F4FF] via-[#7CC0F8] to-[#063B9A]">
-        {/* Crisp cropped FPT SCHOOLS campus building + sky + foliage (strictly text-free region) */}
+      <section className="relative lg:w-[56.8%] min-h-[540px] lg:min-h-screen flex flex-col justify-between overflow-hidden bg-gradient-to-br from-[#0B4AB5] via-[#073E9E] to-[#042B73]">
+        {/* Clean luminous ambient sky & soft radial depth (no school logo or external signage) */}
         <div
-          className="pointer-events-none absolute top-0 right-0 w-[44%] sm:w-[41%] lg:w-[39%] h-[62%] overflow-hidden"
-          aria-hidden="true"
-          style={{
-            maskImage:
-              'linear-gradient(90deg, transparent 0%, rgba(0,0,0,0.45) 16%, black 34%, black 100%)',
-            WebkitMaskImage:
-              'linear-gradient(90deg, transparent 0%, rgba(0,0,0,0.45) 16%, black 34%, black 100%)',
-          }}
-        >
-          <div
-            className="relative w-full h-full"
-            style={{
-              maskImage: 'linear-gradient(180deg, black 0%, black 70%, transparent 98%)',
-              WebkitMaskImage: 'linear-gradient(180deg, black 0%, black 70%, transparent 98%)',
-            }}
-          >
-            <img
-              src={CAMPUS_MOCKUP_ASSET}
-              alt="Khuôn viên trường FPT Schools"
-              referrerPolicy="no-referrer"
-              className="absolute top-0 right-0 w-[475%] h-auto max-w-none select-none"
-              style={{ transform: 'translateX(43.3%)' }}
-            />
-          </div>
-        </div>
-
-        {/* Rich Royal Cobalt Blue Hero Scrim sweeping from left & bottom for razor-sharp white/orange legibility */}
-        <div
-          className="pointer-events-none absolute inset-0"
+          className="pointer-events-none absolute -top-24 -right-24 w-[420px] h-[420px] rounded-full opacity-45"
           aria-hidden="true"
           style={{
             background:
-              'radial-gradient(ellipse 84% 70% at 18% 58%, rgba(0, 62, 158, 0.98) 0%, rgba(4, 71, 173, 0.94) 48%, rgba(8, 86, 196, 0.56) 72%, rgba(8, 86, 196, 0) 100%)',
+              'radial-gradient(circle, rgba(125, 211, 252, 0.72) 0%, rgba(56, 189, 248, 0.25) 45%, rgba(14, 165, 233, 0) 75%)',
           }}
         />
         <div
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-[46%]"
+          className="pointer-events-none absolute top-10 right-10 w-[300px] h-[300px] rounded-full border border-white/15"
           aria-hidden="true"
-          style={{
-            background:
-              'linear-gradient(180deg, rgba(4,62,155,0) 0%, rgba(4,62,155,0.92) 38%, rgba(3,53,138,0.99) 100%)',
-          }}
         />
-        {/* Subtle bright sky haze at top-left behind FPT SCHOOLS | EduBehavior 360 logos */}
         <div
-          className="pointer-events-none absolute top-0 left-0 w-[70%] h-[28%]"
+          className="pointer-events-none absolute top-24 right-24 w-[180px] h-[180px] rounded-full border border-white/10"
           aria-hidden="true"
-          style={{
-            background:
-              'radial-gradient(ellipse 95% 85% at 22% 14%, rgba(242, 249, 255, 0.98) 0%, rgba(222, 240, 255, 0.88) 55%, rgba(222, 240, 255, 0) 100%)',
-          }}
         />
 
-        {/* Top-Left Co-Branding Header: FPT SCHOOLS | EduBehavior 360 */}
-        <header className="relative z-10 px-6 sm:px-10 lg:px-12 pt-6 sm:pt-8 flex items-center gap-4 sm:gap-5">
-          <FptSchoolsBrandMark />
-          <div className="w-px h-10 bg-[#1B3A6B]/30 shrink-0" aria-hidden="true" />
+        {/* Top-Left Brand Header: EduBehavior 360 */}
+        <header className="relative z-10 px-6 sm:px-10 lg:px-12 pt-6 sm:pt-8 flex items-center">
           <EduBehaviorOrangeMark />
         </header>
 
@@ -330,7 +261,7 @@ export const LoginPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Bottom Dynamic FPT Orange & Blue Waves with Graduation Cap & Paper Airplane Line Art */}
+        {/* Bottom Dynamic Orange & Blue Waves with Graduation Cap & Paper Airplane Line Art */}
         <div
           className="pointer-events-none absolute inset-x-0 bottom-0 h-[150px] sm:h-[185px] lg:h-[215px] z-[5]"
           aria-hidden="true"
@@ -342,17 +273,17 @@ export const LoginPage: React.FC = () => {
             fill="none"
           >
             <defs>
-              <linearGradient id="fptWaveBack" x1="0%" y1="0%" x2="100%" y2="0%">
+              <linearGradient id="heroWaveBack" x1="0%" y1="0%" x2="100%" y2="0%">
                 <stop offset="0%" stopColor="#FFB04D" />
                 <stop offset="55%" stopColor="#FF8A1F" />
                 <stop offset="100%" stopColor="#F97316" />
               </linearGradient>
-              <linearGradient id="fptWaveMain" x1="0%" y1="0%" x2="100%" y2="100%">
+              <linearGradient id="heroWaveMain" x1="0%" y1="0%" x2="100%" y2="100%">
                 <stop offset="0%" stopColor="#FF9626" />
                 <stop offset="50%" stopColor="#F36F21" />
                 <stop offset="100%" stopColor="#EA580C" />
               </linearGradient>
-              <linearGradient id="fptBlueCorner" x1="0%" y1="0%" x2="100%" y2="100%">
+              <linearGradient id="heroBlueCorner" x1="0%" y1="0%" x2="100%" y2="100%">
                 <stop offset="0%" stopColor="#1D6CE0" />
                 <stop offset="100%" stopColor="#0947AA" />
               </linearGradient>
@@ -361,18 +292,18 @@ export const LoginPage: React.FC = () => {
             {/* Soft back orange ribbon */}
             <path
               d="M0 32 C180 120 350 158 580 102 C740 62 860 36 960 54 L960 220 L0 220 Z"
-              fill="url(#fptWaveBack)"
+              fill="url(#heroWaveBack)"
               opacity="0.82"
             />
-            {/* Primary bold FPT orange wave */}
+            {/* Primary bold orange wave */}
             <path
               d="M0 64 C165 56 320 148 535 124 C715 104 830 56 960 70 L960 220 L0 220 Z"
-              fill="url(#fptWaveMain)"
+              fill="url(#heroWaveMain)"
             />
             {/* Deep blue wave accent bottom-right */}
             <path
               d="M655 220 C765 182 865 162 960 156 L960 220 Z"
-              fill="url(#fptBlueCorner)"
+              fill="url(#heroBlueCorner)"
             />
           </svg>
 
