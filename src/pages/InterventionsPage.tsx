@@ -143,14 +143,10 @@ export const InterventionsPage: React.FC<{ initialTab?: 'REMINDER' | 'PARENT_MEE
   return (
     <div className="space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-extrabold text-[#172B4D] tracking-tight">Can thiệp & Đồng hành Giáo dục</h1>
-          <p className="text-sm text-slate-500 mt-0.5">
-            Quy trình hỗ trợ tiến bộ: Sự việc → Nhắc nhở → Trao đổi phụ huynh → Cam kết → Kế hoạch hỗ trợ → Đánh giá tiến bộ.
-          </p>
-        </div>
+        <h1 className="text-xl sm:text-2xl font-extrabold text-[#0F172A] tracking-tight">Phối hợp & Hỗ trợ</h1>
         {canCreate && (
           <Button
+            size="sm"
             onClick={() =>
               tab === 'COMMITMENTS'
                 ? openCreateCommitment()
@@ -159,31 +155,31 @@ export const InterventionsPage: React.FC<{ initialTab?: 'REMINDER' | 'PARENT_MEE
           >
             <Plus className="w-4 h-4" />
             {tab === 'COMMITMENTS'
-              ? 'Lập cam kết mới'
+              ? 'Lập cam kết'
               : tab === 'REMINDER'
-                ? 'Ghi nhận nhắc nhở'
+                ? 'Thêm nhắc nhở'
                 : tab === 'PARENT_MEETING'
-                  ? 'Ghi nhận trao đổi PH'
-                  : 'Tạo kế hoạch hỗ trợ'}
+                  ? 'Trao đổi PH'
+                  : 'Tạo kế hoạch'}
           </Button>
         )}
       </div>
 
       {/* Tabs + Student filter */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <div className="flex items-center gap-1 overflow-x-auto bg-white border border-slate-200 p-1 rounded-xl">
+        <div className="inline-flex items-center gap-1 overflow-x-auto bg-slate-100 p-1 rounded-lg w-fit">
           {[
             { id: 'SUPPORT_PLAN', label: 'Kế hoạch hỗ trợ' },
             { id: 'REMINDER', label: 'Nhắc nhở' },
-            { id: 'PARENT_MEETING', label: 'Trao đổi phụ huynh' },
-            { id: 'COMMITMENTS', label: 'Cam kết giáo dục' },
+            { id: 'PARENT_MEETING', label: 'Trao đổi PH' },
+            { id: 'COMMITMENTS', label: 'Cam kết' },
           ].map((t) => (
             <button
               key={t.id}
               type="button"
               onClick={() => setTab(t.id as typeof tab)}
-              className={`px-3.5 py-2 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer ${
-                tab === t.id ? 'bg-[#172B4D] text-white' : 'text-slate-600 hover:bg-slate-100'
+              className={`px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
+                tab === t.id ? 'bg-white text-[#0F172A] shadow-xs' : 'text-slate-600 hover:text-[#0F172A]'
               }`}
             >
               {t.label}

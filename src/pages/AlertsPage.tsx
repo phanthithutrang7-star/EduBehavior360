@@ -30,24 +30,19 @@ export const AlertsPage: React.FC = () => {
   return (
     <div className="space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-extrabold text-[#172B4D] tracking-tight">Trung tâm cảnh báo hỗ trợ sớm</h1>
-          <p className="text-sm text-slate-500 mt-0.5">
-            Tự động phát hiện từ dữ liệu thực (điểm dưới ngưỡng, hành vi tái phạm, sự việc cấp độ cao, cam kết đến hạn). Không gán nhãn định kiến học sinh.
-          </p>
-        </div>
+        <h1 className="text-xl sm:text-2xl font-extrabold text-[#0F172A] tracking-tight">Cảnh báo</h1>
         <div className="flex items-center gap-2">
           <select value={severityFilter} onChange={(e) => setSeverityFilter(e.target.value)} className={inputCls}>
             <option value="ALL">Mọi mức độ</option>
-            <option value="CRITICAL">Cần hỗ trợ khẩn</option>
+            <option value="CRITICAL">Khẩn</option>
             <option value="HIGH">Ưu tiên cao</option>
             <option value="WARNING">Lưu ý</option>
             <option value="INFO">Thông tin</option>
           </select>
           <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className={inputCls}>
-            <option value="ACTIVE">Đang mở / Đang xử lý</option>
-            <option value="RESOLVED">Đã hoàn tất</option>
-            <option value="ALL">Tất cả trạng thái</option>
+            <option value="ACTIVE">Đang mở</option>
+            <option value="RESOLVED">Đã xong</option>
+            <option value="ALL">Tất cả</option>
           </select>
         </div>
       </div>
@@ -55,33 +50,33 @@ export const AlertsPage: React.FC = () => {
       {filtered.length === 0 ? (
         <Card>
           <EmptyState
-            title="Không có cảnh báo phù hợp"
-            description="Tất cả cảnh báo trong bộ lọc hiện tại đã được xử lý hoặc chưa phát sinh."
+            title="Không có cảnh báo"
+            description="Chưa có cảnh báo nào trong bộ lọc hiện tại."
           />
         </Card>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {filtered.map((al) => (
-            <Card key={al.id} className="flex flex-col justify-between gap-4">
-              <div className="space-y-2.5">
+            <Card key={al.id} className="flex flex-col justify-between gap-3.5">
+              <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <SeverityLabel severity={al.severity} />
-                  <span className="text-xs font-semibold text-slate-500">{statusLabels[al.status]}</span>
+                  <span className="text-xs font-medium text-slate-500">{statusLabels[al.status]}</span>
                 </div>
                 <div>
                   <button
                     type="button"
                     onClick={() => navigate('student-profile', { studentId: al.studentId })}
-                    className="text-base font-bold text-[#172B4D] hover:text-[#3B82F6] cursor-pointer text-left"
+                    className="text-base font-bold text-[#0F172A] hover:text-[#2563EB] cursor-pointer text-left"
                   >
                     {al.studentName} · Lớp {al.className}
                   </button>
-                  <p className="text-xs font-semibold text-[#3B82F6] mt-0.5">{al.type}</p>
+                  <p className="text-xs font-semibold text-[#2563EB] mt-0.5">{al.type}</p>
                 </div>
                 <p className="text-sm text-slate-600 leading-relaxed">{al.reason}</p>
-                <div className="p-3 rounded-lg bg-[#EAF2FF]/60 border border-blue-100 text-xs text-slate-700">
-                  <strong className="text-[#172B4D]">Hướng xử lý gợi ý:</strong> {al.suggestedAction}
-                </div>
+                <p className="text-xs text-slate-500 pt-1">
+                  <strong className="text-[#0F172A]">Gợi ý:</strong> {al.suggestedAction}
+                </p>
               </div>
 
               <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">

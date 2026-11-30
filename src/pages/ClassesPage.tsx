@@ -316,12 +316,7 @@ export const ClassesPage: React.FC<{ detailMode?: boolean }> = ({ detailMode = f
   return (
     <div className="space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-extrabold text-[#172B4D] tracking-tight">Quản lý lớp học (THCS & THPT)</h1>
-          <p className="text-sm text-slate-500 mt-0.5">
-            Theo dõi sĩ số, GVCN phụ trách, điểm văn minh trung bình và cảnh báo của các lớp khối 6–12.
-          </p>
-        </div>
+        <h1 className="text-xl sm:text-2xl font-extrabold text-[#0F172A] tracking-tight">Lớp học</h1>
         <div className="flex flex-wrap items-center gap-2">
           <select
             value={eduFilter}

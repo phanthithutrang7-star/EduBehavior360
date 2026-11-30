@@ -103,23 +103,12 @@ export const AiAssistantPage: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="text-2xl font-extrabold text-[#172B4D] tracking-tight">Trợ lý AI Giáo dục</h1>
-        <p className="text-sm text-slate-500 mt-0.5">
-          Hỗ trợ giáo viên tóm tắt hồ sơ, phát hiện xu hướng, soạn nội dung trao đổi phụ huynh và xây dựng kế hoạch hỗ trợ nhân văn.
-        </p>
-      </div>
+      <h1 className="text-xl sm:text-2xl font-extrabold text-[#0F172A] tracking-tight">Trợ lý soạn thông báo</h1>
 
-      {/* Ethical Guardrails Notice */}
-      <div className="flex items-start gap-3 p-4 rounded-xl bg-[#EAF2FF] border border-blue-200/80 text-xs text-[#172B4D]">
-        <ShieldCheck className="w-5 h-5 text-[#3B82F6] shrink-0 mt-0.5" />
-        <div>
-          <p className="font-bold">Nguyên tắc đạo đức AI của EduBehavior 360</p>
-          <p className="text-slate-600 mt-0.5 leading-relaxed">
-            AI chỉ đưa ra gợi ý tham khảo với ngôn ngữ trung lập, tôn trọng và hướng tới sự tiến bộ. AI không tự kết luận vi phạm, không tự quyết định kỷ luật và không tự động gửi thông báo ra ngoài.
-          </p>
-        </div>
-      </div>
+      <p className="text-xs text-slate-500 flex items-center gap-1.5">
+        <ShieldCheck className="w-4 h-4 text-[#2563EB] shrink-0" />
+        Nội dung chỉ mang tính gợi ý tham khảo và không tự động gửi ra ngoài.
+      </p>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         {/* Controls Column */}

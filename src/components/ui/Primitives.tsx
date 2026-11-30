@@ -23,20 +23,19 @@ export const Button: React.FC<ButtonProps> = ({
   ...props
 }) => {
   const base =
-    'inline-flex items-center justify-center gap-2 font-semibold rounded-xl transition-all duration-150 ease-[cubic-bezier(0.16,1,0.3,1)] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] focus-visible:ring-offset-1 disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100 whitespace-nowrap shrink-0 cursor-pointer';
+    'inline-flex items-center justify-center gap-1.5 font-semibold rounded-lg transition-colors duration-150 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-1 disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap shrink-0 cursor-pointer';
   const variants: Record<NonNullable<ButtonProps['variant']>, string> = {
-    primary: 'bg-[#172B4D] text-white hover:bg-[#0F1E38] shadow-[0_1px_2px_rgba(23,43,77,0.18)]',
-    brand: 'bg-[#3B82F6] text-white hover:bg-[#2563EB] shadow-[0_1px_3px_rgba(59,130,246,0.28)]',
-    secondary:
-      'bg-white text-[#172B4D] border border-slate-200/95 hover:border-slate-300 hover:bg-slate-50/90 shadow-[0_1px_2px_rgba(23,43,77,0.03)]',
-    ghost: 'bg-transparent text-slate-600 hover:text-[#172B4D] hover:bg-slate-100/90',
-    danger: 'bg-[#EF4444] text-white hover:bg-red-600 shadow-[0_1px_2px_rgba(239,68,68,0.2)]',
-    success: 'bg-[#16A34A] text-white hover:bg-green-700 shadow-[0_1px_2px_rgba(22,163,74,0.2)]',
+    primary: 'bg-[#0F172A] text-white hover:bg-[#1E293B]',
+    brand: 'bg-[#2563EB] text-white hover:bg-[#1D4ED8]',
+    secondary: 'bg-white text-[#0F172A] border border-slate-200 hover:bg-slate-50 hover:border-slate-300',
+    ghost: 'bg-transparent text-slate-600 hover:text-[#0F172A] hover:bg-slate-100',
+    danger: 'bg-[#DC2626] text-white hover:bg-red-700',
+    success: 'bg-[#16A34A] text-white hover:bg-green-700',
   };
   const sizes: Record<NonNullable<ButtonProps['size']>, string> = {
-    sm: 'px-3 py-1.5 text-xs min-h-[36px]',
-    md: 'px-4 py-2 text-sm min-h-[40px]',
-    lg: 'px-5 py-2.5 text-sm min-h-[46px]',
+    sm: 'px-3 py-1.5 text-xs min-h-[34px]',
+    md: 'px-3.5 py-2 text-sm min-h-[38px]',
+    lg: 'px-4 py-2.5 text-sm min-h-[42px]',
   };
   return (
     <button className={`${base} ${variants[variant]} ${sizes[size]} ${className}`} {...props}>
@@ -50,11 +49,9 @@ export const Card: React.FC<{
   className?: string;
   padding?: 'none' | 'sm' | 'md' | 'lg';
 }> = ({ children, className = '', padding = 'md' }) => {
-  const padMap = { none: '', sm: 'p-4', md: 'p-5 sm:p-6', lg: 'p-6 sm:p-7' };
+  const padMap = { none: '', sm: 'p-4', md: 'p-5', lg: 'p-6' };
   return (
-    <div
-      className={`bg-white border border-slate-200/85 rounded-2xl shadow-[0_1px_2px_rgba(23,43,77,0.03),0_4px_12px_-4px_rgba(23,43,77,0.04)] ${padMap[padding]} ${className}`}
-    >
+    <div className={`bg-white border border-slate-200 rounded-xl ${padMap[padding]} ${className}`}>
       {children}
     </div>
   );
@@ -65,65 +62,49 @@ export const StatCard: React.FC<{
   value: string | number;
   trend?: string;
   trendPositive?: boolean;
-  icon: React.ReactNode;
+  icon?: React.ReactNode;
   accent?: 'navy' | 'blue' | 'success' | 'warning' | 'danger';
   onClick?: () => void;
-}> = ({ label, value, trend, trendPositive, icon, accent = 'navy', onClick }) => {
-  const iconStyle: Record<string, string> = {
-    navy: 'bg-slate-100/90 text-[#172B4D]',
-    blue: 'bg-[#EAF2FF] text-[#3B82F6]',
-    success: 'bg-emerald-50 text-[#16A34A]',
-    warning: 'bg-amber-50 text-[#D97706]',
-    danger: 'bg-red-50 text-[#EF4444]',
-  };
-
+}> = ({ label, value, trend, trendPositive, onClick }) => {
   const trendColor =
     trendPositive === true
       ? 'text-[#16A34A]'
       : trendPositive === false
-        ? 'text-[#EF4444]'
+        ? 'text-[#DC2626]'
         : 'text-slate-500';
 
   return (
     <button
       type="button"
       onClick={onClick}
-      className="eb-card eb-card-interactive w-full text-left p-5 cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6]"
+      className="eb-card eb-card-interactive w-full text-left p-4 cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
     >
-      <div className="flex items-start justify-between gap-3">
-        <span className="text-[13px] font-medium text-slate-500 leading-snug">{label}</span>
-        <span
-          className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition-transform duration-150 group-hover:scale-105 ${iconStyle[accent]}`}
-        >
-          {icon}
-        </span>
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-medium text-slate-500 truncate">{label}</span>
+        <ArrowUpRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-[#2563EB] transition-colors shrink-0" />
       </div>
-      <div className="mt-3.5 flex items-baseline justify-between gap-2">
-        <span className="text-[28px] leading-none font-extrabold text-[#172B4D] tabular-nums tracking-tight font-display">
+      <div className="mt-2 flex items-baseline gap-2">
+        <span className="text-2xl leading-none font-bold text-[#0F172A] tabular-nums tracking-tight font-display">
           {value}
         </span>
-        <ArrowUpRight className="w-4 h-4 text-slate-300 group-hover:text-[#3B82F6] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all duration-150 shrink-0" />
+        {trend && (
+          <span className={`text-xs font-medium tabular-nums truncate ${trendColor}`}>{trend}</span>
+        )}
       </div>
-      {trend && (
-        <p className={`mt-2 text-xs font-medium tabular-nums truncate ${trendColor}`}>
-          {trend}
-        </p>
-      )}
     </button>
   );
 };
 
+/* Clean unboxed metadata labels (zero pill clutter) */
 export const LevelLabel: React.FC<{ level: ViolationLevel }> = ({ level }) => {
   const styles: Record<ViolationLevel, { text: string; label: string }> = {
-    1: { text: 'text-slate-700 bg-slate-100/90 border border-slate-200/70', label: 'Nhóm 1 · Thông thường' },
-    2: { text: 'text-[#1D4ED8] bg-[#EAF2FF] border border-blue-200/60', label: 'Nhóm 2 · Cần can thiệp' },
-    3: { text: 'text-amber-800 bg-amber-50 border border-amber-200/70', label: 'Nhóm 3 · Nghiêm trọng' },
-    4: { text: 'text-red-700 bg-red-50 border border-red-200/70', label: 'Nhóm 4 · Đặc biệt nghiêm trọng' },
+    1: { text: 'text-slate-600', label: 'Nhóm 1' },
+    2: { text: 'text-[#2563EB]', label: 'Nhóm 2' },
+    3: { text: 'text-[#D97706]', label: 'Nhóm 3' },
+    4: { text: 'text-[#DC2626]', label: 'Nhóm 4' },
   };
   return (
-    <span
-      className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold whitespace-nowrap ${styles[level].text}`}
-    >
+    <span className={`text-xs font-semibold whitespace-nowrap ${styles[level].text}`}>
       {styles[level].label}
     </span>
   );
@@ -131,15 +112,13 @@ export const LevelLabel: React.FC<{ level: ViolationLevel }> = ({ level }) => {
 
 export const SeverityLabel: React.FC<{ severity: AlertSeverity }> = ({ severity }) => {
   const map: Record<AlertSeverity, { cls: string; text: string }> = {
-    INFO: { cls: 'text-[#1D4ED8] bg-[#EAF2FF]', text: 'Thông tin' },
-    WARNING: { cls: 'text-amber-800 bg-amber-50', text: 'Cần lưu ý' },
-    HIGH: { cls: 'text-orange-800 bg-orange-50', text: 'Ưu tiên cao' },
-    CRITICAL: { cls: 'text-red-700 bg-red-50', text: 'Cần hỗ trợ khẩn' },
+    INFO: { cls: 'text-[#2563EB]', text: 'Thông tin' },
+    WARNING: { cls: 'text-[#D97706]', text: 'Lưu ý' },
+    HIGH: { cls: 'text-orange-600', text: 'Ưu tiên cao' },
+    CRITICAL: { cls: 'text-[#DC2626]', text: 'Khẩn' },
   };
   return (
-    <span
-      className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold whitespace-nowrap ${map[severity].cls}`}
-    >
+    <span className={`text-xs font-semibold whitespace-nowrap ${map[severity].cls}`}>
       {map[severity].text}
     </span>
   );
@@ -147,25 +126,25 @@ export const SeverityLabel: React.FC<{ severity: AlertSeverity }> = ({ severity 
 
 export const ViolationStatusText: React.FC<{ status: ViolationStatus }> = ({ status }) => {
   const map: Record<ViolationStatus, { cls: string; label: string }> = {
-    PENDING_VERIFICATION: { cls: 'text-amber-700', label: 'Chờ xác minh' },
+    PENDING_VERIFICATION: { cls: 'text-[#D97706]', label: 'Chờ xác minh' },
     VERIFIED: { cls: 'text-[#16A34A]', label: 'Đã xác minh' },
     ADJUSTED: { cls: 'text-[#2563EB]', label: 'Đã điều chỉnh' },
-    EXPLANATION_REQUESTED: { cls: 'text-orange-700', label: 'Chờ giải trình' },
+    EXPLANATION_REQUESTED: { cls: 'text-orange-600', label: 'Chờ giải trình' },
     CANCELLED: { cls: 'text-slate-400 line-through', label: 'Đã hủy' },
   };
   return (
-    <span className={`text-xs font-semibold whitespace-nowrap ${map[status].cls}`}>
+    <span className={`text-xs font-medium whitespace-nowrap ${map[status].cls}`}>
       {map[status].label}
     </span>
   );
 };
 
 const AVATAR_TONES = [
-  'bg-[#EAF2FF] text-[#172B4D]',
-  'bg-sky-50 text-sky-900',
-  'bg-indigo-50 text-indigo-900',
-  'bg-emerald-50 text-emerald-900',
-  'bg-slate-100 text-[#172B4D]',
+  'bg-slate-100 text-slate-700',
+  'bg-blue-50 text-blue-700',
+  'bg-sky-50 text-sky-700',
+  'bg-emerald-50 text-emerald-700',
+  'bg-indigo-50 text-indigo-700',
 ];
 
 export const Avatar: React.FC<{ name: string; size?: 'sm' | 'md' | 'lg' | 'xl' }> = ({
@@ -186,15 +165,15 @@ export const Avatar: React.FC<{ name: string; size?: 'sm' | 'md' | 'lg' | 'xl' }
   const tone = AVATAR_TONES[Math.abs(hash) % AVATAR_TONES.length];
 
   const sizes = {
-    sm: 'w-8 h-8 text-xs',
-    md: 'w-9 h-9 text-xs',
-    lg: 'w-12 h-12 text-sm',
-    xl: 'w-16 h-16 text-lg',
+    sm: 'w-7 h-7 text-[11px]',
+    md: 'w-8 h-8 text-xs',
+    lg: 'w-11 h-11 text-sm',
+    xl: 'w-14 h-14 text-base',
   };
 
   return (
     <div
-      className={`${sizes[size]} ${tone} rounded-full font-bold flex items-center justify-center shrink-0 select-none ring-1 ring-inset ring-slate-900/5`}
+      className={`${sizes[size]} ${tone} rounded-full font-bold flex items-center justify-center shrink-0 select-none`}
       aria-hidden="true"
     >
       {initials}
@@ -209,10 +188,10 @@ export const ProgressBar: React.FC<{
 }> = ({ value, tone = 'blue', height = 'md' }) => {
   const clamped = Math.max(0, Math.min(100, value));
   const colors = {
-    blue: 'bg-[#3B82F6]',
+    blue: 'bg-[#2563EB]',
     success: 'bg-[#16A34A]',
-    warning: 'bg-[#F59E0B]',
-    danger: 'bg-[#EF4444]',
+    warning: 'bg-[#D97706]',
+    danger: 'bg-[#DC2626]',
   };
   return (
     <div
@@ -228,14 +207,14 @@ export const ProgressBar: React.FC<{
 
 export const EmptyState: React.FC<{
   title: string;
-  description: string;
+  description?: string;
   action?: React.ReactNode;
 }> = ({ title, description, action }) => (
-  <div className="py-12 px-6 text-center">
-    <p className="text-sm font-bold text-[#172B4D]">{title}</p>
-    <p className="text-xs sm:text-sm text-slate-500 mt-1.5 max-w-md mx-auto leading-relaxed">
-      {description}
-    </p>
+  <div className="py-10 px-6 text-center">
+    <p className="text-sm font-semibold text-[#0F172A]">{title}</p>
+    {description && (
+      <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto leading-relaxed">{description}</p>
+    )}
     {action && <div className="mt-4 flex justify-center">{action}</div>}
   </div>
 );
@@ -251,29 +230,29 @@ export const Modal: React.FC<{
   if (!open) return null;
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1E38]/50 backdrop-blur-[2px] p-4 overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 backdrop-blur-[2px] p-4 overflow-y-auto"
       role="dialog"
       aria-modal="true"
     >
       <div className="fixed inset-0" onClick={onClose} />
       <div
-        className={`relative z-10 bg-white w-full ${maxWidth} rounded-[18px] border border-slate-200/90 shadow-2xl my-auto max-h-[90vh] flex flex-col animate-eb-sheet`}
+        className={`relative z-10 bg-white w-full ${maxWidth} rounded-2xl border border-slate-200 shadow-xl my-auto max-h-[90vh] flex flex-col animate-eb-sheet`}
       >
-        <div className="flex items-start justify-between gap-4 px-6 py-4.5 border-b border-slate-100 shrink-0">
+        <div className="flex items-start justify-between gap-4 px-5 py-4 border-b border-slate-100 shrink-0">
           <div>
-            <h3 className="text-lg font-bold text-[#172B4D] tracking-tight">{title}</h3>
+            <h3 className="text-base font-bold text-[#0F172A] tracking-tight">{title}</h3>
             {subtitle && <p className="text-xs text-slate-500 mt-0.5">{subtitle}</p>}
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Đóng"
-            className="p-2 rounded-xl text-slate-400 hover:text-[#172B4D] hover:bg-slate-100 transition-colors cursor-pointer"
+            className="p-1.5 rounded-lg text-slate-400 hover:text-[#0F172A] hover:bg-slate-100 transition-colors cursor-pointer"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
-        <div className="px-6 py-5 overflow-y-auto flex-1">{children}</div>
+        <div className="px-5 py-4 overflow-y-auto flex-1">{children}</div>
       </div>
     </div>
   );
@@ -289,27 +268,27 @@ export const Drawer: React.FC<{
   if (!open) return null;
   return (
     <div
-      className="fixed inset-0 z-50 flex justify-end bg-[#0F1E38]/45 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex justify-end bg-slate-950/40 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
     >
       <div className="fixed inset-0" onClick={onClose} />
-      <div className="relative z-10 w-full max-w-xl bg-white h-full border-l border-slate-200/90 shadow-2xl flex flex-col animate-eb-drawer">
-        <div className="flex items-start justify-between gap-4 px-6 py-5 border-b border-slate-100 shrink-0">
+      <div className="relative z-10 w-full max-w-xl bg-white h-full border-l border-slate-200 shadow-xl flex flex-col animate-eb-drawer">
+        <div className="flex items-start justify-between gap-4 px-5 py-4 border-b border-slate-100 shrink-0">
           <div className="min-w-0">
-            <h3 className="text-lg font-bold text-[#172B4D] tracking-tight truncate">{title}</h3>
+            <h3 className="text-base font-bold text-[#0F172A] tracking-tight truncate">{title}</h3>
             {subtitle && <p className="text-xs text-slate-500 mt-0.5 truncate">{subtitle}</p>}
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Đóng"
-            className="p-2 rounded-xl text-slate-400 hover:text-[#172B4D] hover:bg-slate-100 transition-colors cursor-pointer shrink-0"
+            className="p-1.5 rounded-lg text-slate-400 hover:text-[#0F172A] hover:bg-slate-100 transition-colors cursor-pointer shrink-0"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
-        <div className="p-6 overflow-y-auto flex-1">{children}</div>
+        <div className="p-5 overflow-y-auto flex-1">{children}</div>
       </div>
     </div>
   );
@@ -326,7 +305,7 @@ export const ConfirmDialog: React.FC<{
 }> = ({ open, title, message, confirmLabel = 'Xác nhận', danger, onConfirm, onCancel }) => (
   <Modal open={open} onClose={onCancel} title={title} maxWidth="max-w-md">
     <p className="text-sm text-slate-600 leading-relaxed">{message}</p>
-    <div className="mt-6 flex justify-end gap-2.5">
+    <div className="mt-5 flex justify-end gap-2">
       <Button variant="secondary" onClick={onCancel}>
         Hủy
       </Button>
@@ -345,16 +324,16 @@ export const Pagination: React.FC<{
 }> = ({ page, totalPages, totalItems, onPageChange }) => {
   if (totalPages <= 1) return null;
   return (
-    <div className="flex items-center justify-between pt-4 mt-2 border-t border-slate-100 text-xs text-slate-500">
+    <div className="flex items-center justify-between pt-3.5 mt-2 border-t border-slate-100 text-xs text-slate-500">
       <span className="tabular-nums">
-        Trang {page} / {totalPages} · {totalItems} mục
+        Trang {page}/{totalPages} · {totalItems} mục
       </span>
       <div className="flex items-center gap-1.5">
         <button
           type="button"
           disabled={page <= 1}
           onClick={() => onPageChange(page - 1)}
-          className="p-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 transition-colors cursor-pointer"
+          className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 transition-colors cursor-pointer"
           aria-label="Trang trước"
         >
           <ChevronLeft className="w-4 h-4" />
@@ -363,7 +342,7 @@ export const Pagination: React.FC<{
           type="button"
           disabled={page >= totalPages}
           onClick={() => onPageChange(page + 1)}
-          className="p-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 transition-colors cursor-pointer"
+          className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 transition-colors cursor-pointer"
           aria-label="Trang sau"
         >
           <ChevronRight className="w-4 h-4" />
@@ -387,12 +366,12 @@ export const ToastStack: React.FC<{
     {toasts.map((t) => (
       <div
         key={t.id}
-        className="pointer-events-auto bg-white border border-slate-200/90 shadow-lg shadow-[#172B4D]/8 rounded-2xl px-4 py-3.5 flex items-start gap-3 animate-eb-sheet"
+        className="pointer-events-auto bg-white border border-slate-200 shadow-lg rounded-xl px-4 py-3 flex items-start gap-2.5 animate-eb-sheet"
       >
         {t.type === 'success' && <CheckCircle2 className="w-4 h-4 text-[#16A34A] mt-0.5 shrink-0" />}
-        {t.type === 'error' && <AlertCircle className="w-4 h-4 text-[#EF4444] mt-0.5 shrink-0" />}
-        {t.type === 'info' && <Info className="w-4 h-4 text-[#3B82F6] mt-0.5 shrink-0" />}
-        <p className="text-sm text-[#172B4D] flex-1 leading-snug font-medium">{t.message}</p>
+        {t.type === 'error' && <AlertCircle className="w-4 h-4 text-[#DC2626] mt-0.5 shrink-0" />}
+        {t.type === 'info' && <Info className="w-4 h-4 text-[#2563EB] mt-0.5 shrink-0" />}
+        <p className="text-xs sm:text-sm text-[#0F172A] flex-1 leading-snug font-medium">{t.message}</p>
         <button
           type="button"
           onClick={() => onDismiss(t.id)}
@@ -411,11 +390,11 @@ export const FieldLabel: React.FC<{
   required?: boolean;
   className?: string;
 }> = ({ children, required, className = '' }) => (
-  <label className={`block text-xs font-semibold text-[#172B4D] mb-1.5 ${className}`}>
+  <label className={`block text-xs font-semibold text-slate-700 mb-1.5 ${className}`}>
     {children}
-    {required && <span className="text-[#EF4444] ml-0.5">*</span>}
+    {required && <span className="text-[#DC2626] ml-0.5">*</span>}
   </label>
 );
 
 export const inputCls =
-  'w-full rounded-xl border border-slate-200/95 bg-white px-3.5 py-2.5 text-sm text-[#172B4D] placeholder:text-slate-400 transition-colors focus:border-[#3B82F6] focus:outline-none focus:ring-2 focus:ring-[#3B82F6]/15 min-h-[42px]';
+  'w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-[#0F172A] placeholder:text-slate-400 transition-colors focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/15 min-h-[38px]';

@@ -149,14 +149,9 @@ export const ViolationsPage: React.FC<{ verificationMode?: boolean }> = ({
   return (
     <div className="space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-extrabold text-[#172B4D]">
-            {verificationMode ? 'Xác minh & Rà soát lỗi vi phạm' : 'Danh sách lỗi vi phạm'}
-          </h1>
-          <p className="text-sm text-slate-500 mt-0.5">
-            Lọc theo ngày, tuần, tháng, mã lỗi, cấp độ và giáo viên ghi nhận. Admin/GVCN có thể hủy lỗi sai kèm lý do bắt buộc (lưu Audit Log).
-          </p>
-        </div>
+        <h1 className="text-xl sm:text-2xl font-extrabold text-[#0F172A] tracking-tight">
+          {verificationMode ? 'Xác minh vi phạm' : 'Lịch sử vi phạm'}
+        </h1>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <Button variant="secondary" onClick={handleExport}>
             <Download className="w-4 h-4 text-[#16A34A]" />

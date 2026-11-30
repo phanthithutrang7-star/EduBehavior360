@@ -1,10 +1,9 @@
 import React, { useMemo, useState } from 'react';
-import { AlertTriangle, Download, Info, Plus, Search, ShieldAlert, Upload } from 'lucide-react';
+import { Download, Plus, Search, ShieldAlert, Upload } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import {
   LEVEL_DEDUCTION_POINTS,
   LEVEL_RANGE_LABELS,
-  MONTHLY_RANK_TIERS,
   STUDENT_QUALITIES,
   StudentQuality,
   VIOLATION_GROUP_META,
@@ -235,26 +234,24 @@ export const ViolationCodesPage: React.FC = () => {
   return (
     <div className="space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-extrabold text-[#172B4D] tracking-tight">
-            Danh mục mã lỗi văn minh học sinh (Bản hợp nhất Việt – Anh)
+        <div className="flex items-baseline gap-2.5">
+          <h1 className="text-xl sm:text-2xl font-extrabold text-[#0F172A] tracking-tight">
+            Mã lỗi ({violationCodes.length})
           </h1>
-          <p className="text-sm text-slate-500 mt-0.5">
-            {violationCodes.length} mã lỗi chuẩn hóa VM01–VM47 theo 4 nhóm ({LEVEL_RANGE_LABELS[1]}, {LEVEL_RANGE_LABELS[2]}, {LEVEL_RANGE_LABELS[3]}, {LEVEL_RANGE_LABELS[4]}) · Quỹ khởi đầu 100đ/tháng, sàn 0đ.
-          </p>
+          <span className="text-xs font-medium text-slate-400">VM01–VM47</span>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="secondary" onClick={handleExport}>
+          <Button variant="secondary" size="sm" onClick={handleExport}>
             <Download className="w-4 h-4" />
             Xuất Excel
           </Button>
           {isAdmin && (
             <>
-              <Button variant="secondary" onClick={() => setImportOpen(true)}>
+              <Button variant="secondary" size="sm" onClick={() => setImportOpen(true)}>
                 <Upload className="w-4 h-4" />
                 Nhập Excel
               </Button>
-              <Button onClick={openCreate}>
+              <Button size="sm" onClick={openCreate}>
                 <Plus className="w-4 h-4" />
                 Thêm mã lỗi
               </Button>
@@ -263,63 +260,12 @@ export const ViolationCodesPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Regulation Summary Strip: Mục V Repeat Rules + Mục VI 4-Tier Monitoring Thresholds */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
-        <Card padding="sm" className="xl:col-span-5 bg-[#F8FBFF] border-blue-100">
-          <div className="flex items-start gap-2.5">
-            <AlertTriangle className="w-4 h-4 text-[#2563EB] shrink-0 mt-0.5" />
-            <div className="space-y-1.5 text-xs">
-              <p className="font-bold text-[#172B4D]">Quy tắc trừ điểm khi tái phạm trong tháng (Mục V)</p>
-              <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-slate-600">
-                <span>• <strong>Lần 1:</strong> 1× điểm trừ cơ bản</span>
-                <span>• <strong>Lần 2 cùng lỗi:</strong> 1,5× (làm tròn lên)</span>
-                <span>• <strong>Lần 3 cùng lỗi:</strong> 2× điểm trừ cơ bản</span>
-                <span>• <strong>Từ lần 4+:</strong> 2× + GVCN & PHHS xử lý</span>
-              </div>
-              <p className="text-[11px] text-amber-800 font-medium pt-0.5">
-                (*) Nhóm 4 (VM41–VM47): Điểm văn minh chỉ là công cụ theo dõi nội bộ, không thay thế quy trình xử lý chính thức theo QĐ 67/QĐ-PTFPT.
-              </p>
-            </div>
-          </div>
-        </Card>
-
-        <Card padding="sm" className="xl:col-span-7">
-          <div className="flex items-center gap-2 mb-2">
-            <Info className="w-4 h-4 text-[#2563EB]" />
-            <p className="text-xs font-bold text-[#172B4D]">
-              Ngưỡng theo dõi và hỗ trợ điểm văn minh trong tháng (Mục VI · 4 mức)
-            </p>
-          </div>
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
-            {MONTHLY_RANK_TIERS.map((tier) => (
-              <div
-                key={tier.key}
-                className="rounded-lg border border-slate-100 bg-slate-50/70 px-2.5 py-2 text-center"
-              >
-                <div
-                  className={`text-[11px] font-extrabold ${
-                    tier.tone === 'success'
-                      ? 'text-[#16A34A]'
-                      : tier.tone === 'info'
-                        ? 'text-[#2563EB]'
-                        : tier.tone === 'warning'
-                          ? 'text-amber-700'
-                          : 'text-[#EF4444]'
-                  }`}
-                >
-                  {tier.label}
-                </div>
-                <div className="text-[11px] font-bold text-[#172B4D] tabular-nums mt-0.5">
-                  {tier.rangeLabel}đ
-                </div>
-              </div>
-            ))}
-          </div>
-          <p className="text-[11px] text-slate-500 mt-2">
-            Lưu ý: Các ngưỡng trên là <strong>mức cảnh báo và can thiệp</strong> trong hệ thống quản lý điểm văn minh, <strong>không phải xếp loại rèn luyện</strong>.
-          </p>
-        </Card>
-      </div>
+      {/* Compact Rule Summary Bar */}
+      <p className="text-xs text-slate-500">
+        Quỹ 100đ/tháng · Tái phạm cùng lỗi: <strong className="text-[#0F172A]">Lần 1 (1×)</strong> ·{' '}
+        <strong className="text-[#0F172A]">Lần 2 (1,5×)</strong> ·{' '}
+        <strong className="text-[#0F172A]">Lần 3+ (2×)</strong> · Nhóm 4 (*) xử lý theo QĐ 67.
+      </p>
 
       {/* Filters */}
       <Card padding="sm">
@@ -408,42 +354,34 @@ export const ViolationCodesPage: React.FC = () => {
                         <LevelLabel level={vc.level} />
                       </td>
                       <td className="py-3 px-4 max-w-lg">
-                        <div className="font-semibold text-[#172B4D] leading-snug">{vc.nameVi}</div>
-                        {vc.nameEn && (
-                          <div className="text-xs text-slate-500 italic mt-0.5 leading-snug">{vc.nameEn}</div>
+                        <div className="font-semibold text-[#0F172A] leading-snug">{vc.nameVi}</div>
+                        {((vc.qualities ?? []).length > 0 || vc.sourceRef) && (
+                          <div className="text-[11px] text-slate-400 mt-0.5 truncate">
+                            {[
+                              ...(vc.qualities ?? []).map((q) => QUALITY_LABEL_MAP.get(q) || q),
+                              vc.sourceRef,
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </div>
                         )}
-                        <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
-                          {(vc.qualities ?? []).map((q) => (
-                            <span
-                              key={q}
-                              className="inline-flex px-2 py-0.5 rounded bg-[#EAF2FF] text-[#1D4ED8] text-[10.5px] font-semibold"
-                            >
-                              {QUALITY_LABEL_MAP.get(q) || q}
-                            </span>
-                          ))}
-                          {vc.sourceRef && (
-                            <span className="inline-flex px-2 py-0.5 rounded bg-slate-100 text-slate-500 text-[10px] font-mono">
-                              {vc.sourceRef}
-                            </span>
-                          )}
-                        </div>
                       </td>
                       <td className="py-3 px-4 text-right whitespace-nowrap tabular-nums">
-                        <div className="font-extrabold text-[#EF4444]">
+                        <div className="font-bold text-[#DC2626]">
                           {formatViolationPointsRange(vc)}{vc.requiresOfficialHandling ? '*' : ''}
                         </div>
-                        <div className="text-[11px] text-slate-500 mt-0.5">
-                          Mặc định -{basePts}đ · L2: -{l2Pts}đ · L3+: -{l3Pts}đ
+                        <div className="text-[11px] text-slate-400 mt-0.5">
+                          L1 -{basePts} · L2 -{l2Pts} · L3 -{l3Pts}
                         </div>
                       </td>
                       <td className="py-3 px-4 text-xs whitespace-nowrap">
                         {vc.requiresOfficialHandling ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-red-50 text-[#EF4444] font-bold">
-                            <ShieldAlert className="w-3 h-3" />
-                            Xử lý QĐ 67 (*)
+                          <span className="inline-flex items-center gap-1 text-[#DC2626] font-semibold">
+                            <ShieldAlert className="w-3.5 h-3.5" />
+                            QĐ 67 (*)
                           </span>
                         ) : (
-                          <span className="text-slate-500 font-medium">Ghi nhận & phối hợp</span>
+                          <span className="text-slate-500">Ghi nhận</span>
                         )}
                       </td>
                       <td className="py-3 px-4 text-right whitespace-nowrap space-x-2.5 text-xs">

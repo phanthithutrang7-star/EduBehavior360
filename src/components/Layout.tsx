@@ -11,7 +11,6 @@ import {
   ClipboardCheck,
   Database,
   GraduationCap,
-  HelpCircle,
   Home,
   Layers,
   LogOut,
@@ -21,6 +20,7 @@ import {
   Repeat2,
   Search,
   Settings,
+  Sparkles,
   UserCheck,
   Users,
   X,
@@ -28,7 +28,7 @@ import {
 import { useApp } from '../context/AppContext';
 import { PageRoute, UserRole } from '../types';
 import { Avatar, Button } from './ui/Primitives';
-import { EduBehaviorLogoMark, SidebarSchoolIllustration } from './SchoolIllustration';
+import { EduBehaviorLogoMark } from './SchoolIllustration';
 
 interface NavSubItem {
   id: PageRoute;
@@ -49,7 +49,7 @@ interface SidebarEntry {
 }
 
 const ROLE_LABELS: Record<UserRole, string> = {
-  ADMIN: 'Quản trị hệ thống',
+  ADMIN: 'Quản trị',
   BGH: 'BGH',
   GVCN: 'GVCN',
   GVBM: 'GVBM',
@@ -133,83 +133,82 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     searchResults.classes.length > 0 ||
     searchResults.codes.length > 0;
 
-  // Minimalist, fast navigation tailored to the 5 roles (ZERO positive behavior items!)
   const sidebarEntries = useMemo<SidebarEntry[]>(() => {
     const all: SidebarEntry[] = [
       {
         key: 'dashboard',
-        label: role === 'GVCN' ? 'Lớp chủ nhiệm' : role === 'BGH' ? 'Dashboard BGH' : 'Tổng quan',
-        icon: <Home className="w-[18px] h-[18px]" />,
+        label: role === 'GVCN' ? 'Lớp chủ nhiệm' : 'Tổng quan',
+        icon: <Home className="w-[17px] h-[17px]" />,
         route: role === 'PARENT' ? 'parent-portal' : 'dashboard',
         roles: ['ADMIN', 'BGH', 'GVCN', 'GVBM', 'PARENT'],
       },
       {
         key: 'quick-entry',
-        label: 'Ghi nhận vi phạm',
-        icon: <PenSquare className="w-[18px] h-[18px]" />,
+        label: 'Ghi nhận lỗi',
+        icon: <PenSquare className="w-[17px] h-[17px]" />,
         action: 'QUICK_ENTRY',
         roles: ['ADMIN', 'GVCN', 'GVBM'],
       },
       {
         key: 'violations',
-        label: 'Lịch sử vi phạm',
-        icon: <ClipboardCheck className="w-[18px] h-[18px]" />,
+        label: 'Lịch sử lỗi',
+        icon: <ClipboardCheck className="w-[17px] h-[17px]" />,
         route: 'violations',
         roles: ['ADMIN', 'BGH', 'GVCN', 'GVBM'],
       },
       {
         key: 'students-group',
         label: 'Học sinh & Điểm',
-        icon: <Users className="w-[18px] h-[18px]" />,
+        icon: <Users className="w-[17px] h-[17px]" />,
         route: 'students',
         roles: ['ADMIN', 'BGH', 'GVCN', 'GVBM'],
         children: [
-          { id: 'students', label: 'Danh sách học sinh', roles: ['ADMIN', 'BGH', 'GVCN', 'GVBM'] },
-          { id: 'scores', label: 'Điểm văn minh tháng', roles: ['ADMIN', 'BGH', 'GVCN'] },
-          { id: 'alerts', label: 'Cảnh báo vi phạm', roles: ['ADMIN', 'BGH', 'GVCN'], badge: openAlertCount },
+          { id: 'students', label: 'Học sinh', roles: ['ADMIN', 'BGH', 'GVCN', 'GVBM'] },
+          { id: 'scores', label: 'Điểm tháng', roles: ['ADMIN', 'BGH', 'GVCN'] },
+          { id: 'alerts', label: 'Cảnh báo', roles: ['ADMIN', 'BGH', 'GVCN'], badge: openAlertCount },
         ],
       },
       {
         key: 'classes',
-        label: 'Lớp học (THCS/THPT)',
-        icon: <Building2 className="w-[18px] h-[18px]" />,
+        label: 'Lớp học',
+        icon: <Building2 className="w-[17px] h-[17px]" />,
         route: 'classes',
         roles: ['ADMIN', 'BGH', 'GVCN', 'GVBM'],
       },
       {
         key: 'notifications',
         label: 'Thông báo',
-        icon: <Bell className="w-[18px] h-[18px]" />,
+        icon: <Bell className="w-[17px] h-[17px]" />,
         route: 'notifications',
         roles: ['ADMIN', 'BGH', 'GVCN', 'GVBM', 'PARENT'],
         badge: unreadNotificationsCount,
       },
       {
         key: 'reports',
-        label: 'Báo cáo & Xuất Excel',
-        icon: <BarChart3 className="w-[18px] h-[18px]" />,
+        label: 'Báo cáo',
+        icon: <BarChart3 className="w-[17px] h-[17px]" />,
         route: 'reports',
         roles: ['ADMIN', 'BGH', 'GVCN'],
       },
       {
         key: 'violation-codes',
-        label: 'Danh mục mã lỗi',
-        icon: <Layers className="w-[18px] h-[18px]" />,
+        label: 'Mã lỗi',
+        icon: <Layers className="w-[17px] h-[17px]" />,
         route: 'violation-codes',
         roles: ['ADMIN', 'BGH', 'GVCN', 'GVBM'],
       },
       {
         key: 'admin-group',
-        label: 'Quản trị hệ thống',
-        icon: <Settings className="w-[18px] h-[18px]" />,
+        label: 'Quản trị',
+        icon: <Settings className="w-[17px] h-[17px]" />,
         route: 'users',
         roles: ['ADMIN'],
         children: [
-          { id: 'users', label: 'Tài khoản & Cấp lại MK', roles: ['ADMIN'] },
-          { id: 'teachers', label: 'Phân công GVCN / GVBM', roles: ['ADMIN'] },
-          { id: 'school-years', label: 'Năm học & Học kỳ', roles: ['ADMIN'] },
-          { id: 'settings', label: 'Mẫu thông báo & Quy tắc', roles: ['ADMIN'] },
-          { id: 'audit-logs', label: 'Lịch sử chỉnh sửa (Audit)', roles: ['ADMIN'] },
+          { id: 'users', label: 'Tài khoản', roles: ['ADMIN'] },
+          { id: 'teachers', label: 'Giáo viên', roles: ['ADMIN'] },
+          { id: 'school-years', label: 'Năm học', roles: ['ADMIN'] },
+          { id: 'settings', label: 'Cấu hình', roles: ['ADMIN'] },
+          { id: 'audit-logs', label: 'Nhật ký', roles: ['ADMIN'] },
         ],
       },
     ];
@@ -233,10 +232,10 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     return false;
   };
 
-  const renderNavySidebarContent = (onItemClick?: () => void) => (
-    <div className="relative flex flex-col h-full bg-gradient-to-b from-[#0E244D] via-[#132E62] to-[#1A428A] text-white select-none overflow-hidden">
-      {/* Brand Lockup */}
-      <div className="h-[70px] px-4 flex items-center justify-between shrink-0">
+  const renderSidebarContent = (onItemClick?: () => void) => (
+    <div className="flex flex-col h-full bg-[#0F172A] text-white select-none border-r border-slate-800/80">
+      {/* Brand */}
+      <div className="h-[60px] px-4 flex items-center justify-between border-b border-white/[0.06] shrink-0">
         <button
           type="button"
           onClick={() => {
@@ -245,44 +244,39 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
           }}
           className="flex items-center gap-2.5 text-left cursor-pointer min-w-0"
         >
-          <EduBehaviorLogoMark size={collapsed ? 'sm' : 'md'} />
+          <EduBehaviorLogoMark size="sm" />
           {!collapsed && (
-            <div className="min-w-0">
-              <div className="text-[17px] font-extrabold text-white tracking-tight truncate font-display leading-tight">
-                EduBehavior 360
-              </div>
-              <div className="text-[11px] text-blue-200/80 truncate mt-0.5">
-                Quản lý điểm văn minh
-              </div>
-            </div>
+            <span className="text-[15px] font-bold text-white tracking-tight truncate font-display">
+              EduBehavior 360
+            </span>
           )}
         </button>
 
         <button
           type="button"
           onClick={() => setCollapsed((v) => !v)}
-          className="hidden lg:flex p-1.5 rounded-lg text-blue-200/70 hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+          className="hidden lg:flex p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer shrink-0"
           aria-label="Thu gọn thanh điều hướng"
         >
           {collapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
         </button>
       </div>
 
-      {/* Dual-Role Teacher Workspace Switcher inside Navy Sidebar */}
+      {/* Dual-Role Teacher Switcher */}
       {canSwitchTeacherMode && (
-        <div className="px-3 pb-2 shrink-0">
+        <div className="px-3 pt-3 pb-1 shrink-0">
           {!collapsed ? (
-            <div className="p-1 rounded-xl bg-white/10 border border-white/12 grid grid-cols-2 gap-1">
+            <div className="p-1 rounded-lg bg-white/[0.06] grid grid-cols-2 gap-1">
               <button
                 type="button"
                 onClick={() => {
                   if (role !== 'GVCN') switchTeacherWorkspace('GVCN');
                   onItemClick?.();
                 }}
-                className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
                   role === 'GVCN'
-                    ? 'bg-white text-[#0E244D] shadow-xs'
-                    : 'text-blue-100/80 hover:text-white hover:bg-white/10'
+                    ? 'bg-white text-[#0F172A]'
+                    : 'text-slate-300 hover:text-white'
                 }`}
               >
                 <UserCheck className="w-3.5 h-3.5" />
@@ -294,10 +288,10 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                   if (role !== 'GVBM') switchTeacherWorkspace('GVBM');
                   onItemClick?.();
                 }}
-                className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
                   role === 'GVBM'
-                    ? 'bg-[#22C55E] text-white shadow-xs'
-                    : 'text-blue-100/80 hover:text-white hover:bg-white/10'
+                    ? 'bg-[#16A34A] text-white'
+                    : 'text-slate-300 hover:text-white'
                 }`}
               >
                 <GraduationCap className="w-3.5 h-3.5" />
@@ -307,19 +301,19 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
           ) : (
             <button
               type="button"
-              title={`Đang ở chế độ ${role} — Bấm để chuyển sang ${role === 'GVCN' ? 'GVBM' : 'GVCN'}`}
+              title={`Chuyển sang ${role === 'GVCN' ? 'GVBM' : 'GVCN'}`}
               onClick={() => switchTeacherWorkspace(role === 'GVCN' ? 'GVBM' : 'GVCN')}
-              className="w-full py-2 rounded-xl bg-white/12 hover:bg-white/20 text-white flex flex-col items-center justify-center gap-0.5 text-[10px] font-extrabold cursor-pointer"
+              className="w-full py-2 rounded-lg bg-white/[0.08] hover:bg-white/[0.14] text-white flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold cursor-pointer"
             >
-              <Repeat2 className="w-4 h-4" />
+              <Repeat2 className="w-3.5 h-3.5" />
               <span>{role}</span>
             </button>
           )}
         </div>
       )}
 
-      {/* Navigation Items */}
-      <nav className="relative z-10 flex-1 overflow-y-auto sidebar-scroll px-3 py-1.5 space-y-1">
+      {/* Navigation */}
+      <nav className="flex-1 overflow-y-auto sidebar-scroll px-2.5 py-3 space-y-0.5">
         {sidebarEntries.map((entry) => {
           const active = isEntryActive(entry);
           const hasChildren = Boolean(entry.children && entry.children.length > 0 && !collapsed);
@@ -348,29 +342,29 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                     onItemClick?.();
                   }
                 }}
-                className={`w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-xl text-[13.5px] transition-all duration-150 cursor-pointer ${
+                className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg text-[13px] transition-colors cursor-pointer ${
                   active && !hasChildren
-                    ? 'bg-gradient-to-r from-[#2563EB] to-[#3B82F6] text-white font-bold shadow-[0_4px_14px_rgba(37,99,235,0.42)]'
+                    ? 'bg-[#2563EB] text-white font-semibold'
                     : active && hasChildren
-                      ? 'bg-white/12 text-white font-bold'
-                      : 'text-blue-100/85 hover:bg-white/[0.08] hover:text-white font-medium'
+                      ? 'bg-white/[0.09] text-white font-semibold'
+                      : 'text-slate-300 hover:bg-white/[0.06] hover:text-white font-medium'
                 }`}
               >
-                <span className="flex items-center gap-3 min-w-0">
-                  <span className={active ? 'text-white' : 'text-blue-200/80'}>{entry.icon}</span>
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <span className={active ? 'text-white' : 'text-slate-400'}>{entry.icon}</span>
                   {!collapsed && <span className="truncate">{entry.label}</span>}
                 </span>
 
                 {!collapsed && (
                   <span className="flex items-center gap-1.5 shrink-0">
                     {entry.badge !== undefined && entry.badge > 0 && (
-                      <span className="min-w-[22px] h-5 px-1.5 rounded-full bg-[#EF4444] text-white text-[11px] font-bold flex items-center justify-center tabular-nums shadow-xs">
+                      <span className="text-[11px] font-bold text-red-400 tabular-nums">
                         {entry.badge}
                       </span>
                     )}
                     {hasChildren && (
                       <ChevronDown
-                        className={`w-4 h-4 text-blue-200/70 transition-transform duration-150 ${
+                        className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-150 ${
                           expanded ? 'rotate-180' : ''
                         }`}
                       />
@@ -380,7 +374,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
               </button>
 
               {hasChildren && expanded && (
-                <div className="mt-1 ml-4 pl-3 border-l border-white/15 space-y-0.5">
+                <div className="mt-0.5 ml-4 pl-2.5 border-l border-white/10 space-y-0.5">
                   {entry.children!.map((sub) => {
                     const subActive =
                       currentPage === sub.id ||
@@ -393,15 +387,15 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                           navigate(sub.id);
                           onItemClick?.();
                         }}
-                        className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-[12.5px] transition-colors cursor-pointer ${
+                        className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md text-[12.5px] transition-colors cursor-pointer ${
                           subActive
-                            ? 'bg-[#3B82F6] text-white font-semibold'
-                            : 'text-blue-100/75 hover:text-white hover:bg-white/[0.07] font-medium'
+                            ? 'bg-[#2563EB] text-white font-semibold'
+                            : 'text-slate-400 hover:text-white hover:bg-white/[0.05] font-medium'
                         }`}
                       >
                         <span className="truncate">{sub.label}</span>
                         {sub.badge !== undefined && sub.badge > 0 && (
-                          <span className="text-[10.5px] font-bold tabular-nums px-1.5 py-0.5 rounded-full bg-white/15 text-white">
+                          <span className="text-[11px] font-bold tabular-nums text-amber-300">
                             {sub.badge}
                           </span>
                         )}
@@ -419,77 +413,69 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             <button
               type="button"
               onClick={seedDemoDataToFirestore}
-              className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-white/12 hover:bg-white/20 text-white text-xs font-semibold transition-colors cursor-pointer border border-white/10"
+              className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-white/[0.08] hover:bg-white/[0.14] text-slate-200 text-xs font-medium transition-colors cursor-pointer"
             >
               <Database className="w-3.5 h-3.5" />
-              Đồng bộ mẫu lên Firestore
+              Đồng bộ Firestore
             </button>
           </div>
         )}
       </nav>
-
-      {/* Bottom Friendly Illustrated School Horizon */}
-      {!collapsed && (
-        <div className="relative shrink-0 mt-auto pointer-events-none select-none">
-          <SidebarSchoolIllustration className="w-full h-36 object-cover block" />
-        </div>
-      )}
     </div>
   );
 
   return (
-    <div className="min-h-screen bg-[#F2F6FC] flex">
-      {/* Desktop Navy Sidebar */}
+    <div className="min-h-screen bg-[#F8FAFC] flex">
+      {/* Desktop Sidebar */}
       <aside
-        className={`hidden lg:flex flex-col fixed inset-y-0 left-0 z-30 transition-all duration-200 shadow-[4px_0_24px_rgba(14,36,77,0.12)] ${
-          collapsed ? 'w-[76px]' : 'w-[258px]'
+        className={`hidden lg:flex flex-col fixed inset-y-0 left-0 z-30 transition-all duration-200 ${
+          collapsed ? 'w-[68px]' : 'w-[236px]'
         }`}
       >
-        {renderNavySidebarContent()}
+        {renderSidebarContent()}
       </aside>
 
-      {/* Mobile Navy Drawer */}
+      {/* Mobile Drawer */}
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
           <div
-            className="fixed inset-0 bg-[#0E244D]/55 backdrop-blur-[2px]"
+            className="fixed inset-0 bg-slate-950/50 backdrop-blur-[2px]"
             onClick={() => setMobileMenuOpen(false)}
           />
-          <div className="relative z-10 w-72 max-w-[85vw] h-full shadow-2xl flex flex-col">
+          <div className="relative z-10 w-64 max-w-[82vw] h-full shadow-2xl flex flex-col">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(false)}
-              className="absolute top-4 right-3 z-20 p-2 rounded-xl text-blue-100 hover:text-white hover:bg-white/10"
+              className="absolute top-3.5 right-3 z-20 p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10"
               aria-label="Đóng menu"
             >
               <X className="w-5 h-5" />
             </button>
-            {renderNavySidebarContent(() => setMobileMenuOpen(false))}
+            {renderSidebarContent(() => setMobileMenuOpen(false))}
           </div>
         </div>
       )}
 
-      {/* Main Content Area */}
+      {/* Main Content */}
       <div
         className={`flex-1 flex flex-col min-w-0 transition-all duration-200 ${
-          collapsed ? 'lg:pl-[76px]' : 'lg:pl-[258px]'
+          collapsed ? 'lg:pl-[68px]' : 'lg:pl-[236px]'
         }`}
       >
-        {/* Top White Luminous Header */}
-        <header className="sticky top-0 z-20 h-[68px] bg-white/95 backdrop-blur-md border-b border-slate-200/75 px-4 lg:px-7 flex items-center justify-between gap-4 shadow-[0_1px_6px_rgba(15,38,78,0.03)]">
-          {/* Left: Mobile Menu + Pill Search Bar */}
-          <div className="flex items-center gap-3 flex-1 max-w-xl min-w-0">
+        {/* Top Bar */}
+        <header className="sticky top-0 z-20 h-[60px] bg-white/95 backdrop-blur-md border-b border-slate-200 px-4 lg:px-6 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3 flex-1 max-w-md min-w-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
-              className="lg:hidden p-2 rounded-xl text-[#172B4D] hover:bg-slate-100 cursor-pointer shrink-0"
-              aria-label="Mở menu điều hướng"
+              className="lg:hidden p-2 rounded-lg text-slate-600 hover:bg-slate-100 cursor-pointer shrink-0"
+              aria-label="Mở menu"
             >
               <Menu className="w-5 h-5" />
             </button>
 
-            <div ref={searchBoxRef} className="relative flex-1 max-w-md">
-              <Search className="w-4 h-4 text-slate-400 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <div ref={searchBoxRef} className="relative flex-1">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="search"
                 value={globalSearch}
@@ -506,22 +492,20 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                   if (e.key === 'Escape') setSearchFocused(false);
                 }}
                 placeholder="Tìm học sinh, lớp, mã lỗi..."
-                className="w-full pl-11 pr-4 py-2.5 text-sm bg-[#F5F8FD] border border-slate-200/85 rounded-full text-[#172B4D] placeholder:text-slate-400 focus:bg-white focus:border-[#3B82F6] focus:outline-none focus:ring-2 focus:ring-[#3B82F6]/15 transition-all"
+                className="w-full pl-9 pr-3 py-1.5 text-sm bg-slate-50 border border-slate-200 rounded-lg text-[#0F172A] placeholder:text-slate-400 focus:bg-white focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/15 transition-colors"
               />
 
               {searchFocused && globalSearch.trim().length > 0 && (
-                <div className="absolute left-0 mt-2 w-full sm:w-96 bg-white border border-slate-200/90 rounded-2xl shadow-xl shadow-[#0E244D]/12 z-40 overflow-hidden animate-eb-fade">
+                <div className="absolute left-0 mt-1.5 w-full sm:w-96 bg-white border border-slate-200 rounded-xl shadow-lg z-40 overflow-hidden animate-eb-fade">
                   {!hasSearchResults ? (
-                    <div className="px-4 py-5 text-center text-xs text-slate-500">
-                      Không tìm thấy kết quả cho &ldquo;{globalSearch}&rdquo;
+                    <div className="px-4 py-4 text-center text-xs text-slate-500">
+                      Không có kết quả cho &ldquo;{globalSearch}&rdquo;
                     </div>
                   ) : (
                     <div className="max-h-80 overflow-y-auto divide-y divide-slate-100">
                       {searchResults.students.length > 0 && (
-                        <div className="p-2">
-                          <p className="px-2.5 py-1 text-[11px] font-semibold text-slate-400">
-                            Học sinh
-                          </p>
+                        <div className="p-1.5">
+                          <p className="px-2.5 py-1 text-[11px] font-semibold text-slate-400">Học sinh</p>
                           {searchResults.students.map((s) => (
                             <button
                               key={s.id}
@@ -530,11 +514,11 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                                 setSearchFocused(false);
                                 navigate('student-profile', { studentId: s.id });
                               }}
-                              className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl hover:bg-[#EAF2FF]/65 text-left transition-colors cursor-pointer"
+                              className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-slate-50 text-left transition-colors cursor-pointer"
                             >
                               <Avatar name={s.fullName} size="sm" />
                               <div className="min-w-0">
-                                <div className="text-xs font-bold text-[#172B4D] truncate">
+                                <div className="text-xs font-semibold text-[#0F172A] truncate">
                                   {s.fullName}
                                 </div>
                                 <div className="text-[11px] text-slate-500 tabular-nums">
@@ -546,10 +530,8 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                         </div>
                       )}
                       {searchResults.classes.length > 0 && (
-                        <div className="p-2">
-                          <p className="px-2.5 py-1 text-[11px] font-semibold text-slate-400">
-                            Lớp học
-                          </p>
+                        <div className="p-1.5">
+                          <p className="px-2.5 py-1 text-[11px] font-semibold text-slate-400">Lớp học</p>
                           {searchResults.classes.map((c) => (
                             <button
                               key={c.id}
@@ -558,9 +540,9 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                                 setSearchFocused(false);
                                 navigate('class-detail', { classId: c.id });
                               }}
-                              className="w-full flex items-center justify-between px-2.5 py-2 rounded-xl hover:bg-[#EAF2FF]/65 text-left transition-colors cursor-pointer"
+                              className="w-full flex items-center justify-between px-2.5 py-2 rounded-lg hover:bg-slate-50 text-left transition-colors cursor-pointer"
                             >
-                              <span className="text-xs font-bold text-[#172B4D]">Lớp {c.code}</span>
+                              <span className="text-xs font-semibold text-[#0F172A]">Lớp {c.code}</span>
                               <span className="text-[11px] text-slate-500">
                                 {c.educationLevel} · {c.grade}
                               </span>
@@ -569,10 +551,8 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                         </div>
                       )}
                       {searchResults.codes.length > 0 && (
-                        <div className="p-2">
-                          <p className="px-2.5 py-1 text-[11px] font-semibold text-slate-400">
-                            Mã lỗi vi phạm
-                          </p>
+                        <div className="p-1.5">
+                          <p className="px-2.5 py-1 text-[11px] font-semibold text-slate-400">Mã lỗi</p>
                           {searchResults.codes.map((vc) => (
                             <button
                               key={vc.id}
@@ -581,12 +561,12 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                                 setSearchFocused(false);
                                 navigate('violation-codes');
                               }}
-                              className="w-full px-2.5 py-2 rounded-xl hover:bg-[#EAF2FF]/65 text-left transition-colors cursor-pointer"
+                              className="w-full px-2.5 py-2 rounded-lg hover:bg-slate-50 text-left transition-colors cursor-pointer"
                             >
                               <div className="text-xs font-mono font-bold text-[#2563EB]">
                                 {vc.code} (-{vc.points}đ)
                               </div>
-                              <div className="text-xs text-[#172B4D] truncate">{vc.nameVi}</div>
+                              <div className="text-xs text-[#0F172A] truncate">{vc.nameVi}</div>
                             </button>
                           ))}
                         </div>
@@ -598,58 +578,20 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             </div>
           </div>
 
-          {/* Right: Workspace Switcher + Quick Entry + Bell + Profile */}
-          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
-            {canSwitchTeacherMode && (
-              <div
-                className="hidden md:inline-flex items-center p-1 rounded-full bg-[#EEF4FD] border border-slate-200/90"
-                role="group"
-                aria-label="Chuyển đổi phân hệ GVCN và GVBM"
-              >
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (role !== 'GVCN') switchTeacherWorkspace('GVCN');
-                  }}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer ${
-                    role === 'GVCN'
-                      ? 'bg-[#2563EB] text-white shadow-xs'
-                      : 'text-slate-600 hover:text-[#172B4D]'
-                  }`}
-                >
-                  <UserCheck className="w-3.5 h-3.5" />
-                  GVCN
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (role !== 'GVBM') switchTeacherWorkspace('GVBM');
-                  }}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer ${
-                    role === 'GVBM'
-                      ? 'bg-[#16A34A] text-white shadow-xs'
-                      : 'text-slate-600 hover:text-[#172B4D]'
-                  }`}
-                >
-                  <GraduationCap className="w-3.5 h-3.5" />
-                  GVBM
-                </button>
-              </div>
-            )}
-
+          <div className="flex items-center gap-2 shrink-0">
             {canQuickEntry && (
               <Button
                 size="sm"
                 variant="brand"
-                className="hidden sm:inline-flex !rounded-full !px-3.5"
+                className="hidden sm:inline-flex"
                 onClick={() => setQuickEntryOpen(true)}
               >
                 <Plus className="w-4 h-4" />
-                Ghi nhận lỗi
+                Ghi lỗi
               </Button>
             )}
 
-            {/* Notifications Button */}
+            {/* Notifications */}
             <div className="relative">
               <button
                 type="button"
@@ -657,20 +599,22 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                   setNotifOpen((v) => !v);
                   setAccountOpen(false);
                 }}
-                className="relative w-10 h-10 rounded-full flex items-center justify-center text-[#172B4D] hover:bg-[#F2F6FC] transition-colors cursor-pointer"
+                className="relative w-9 h-9 rounded-lg flex items-center justify-center text-slate-600 hover:text-[#0F172A] hover:bg-slate-100 transition-colors cursor-pointer"
                 aria-label="Thông báo"
               >
-                <Bell className="w-5 h-5" />
+                <Bell className="w-[18px] h-[18px]" />
                 {unreadNotificationsCount > 0 && (
-                  <span className="absolute top-1.5 right-1.5 w-2.5 h-2.5 rounded-full bg-[#EF4444] ring-2 ring-white" />
+                  <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-[#DC2626] text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
+                    {unreadNotificationsCount}
+                  </span>
                 )}
               </button>
 
               {notifOpen && (
-                <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-white border border-slate-200/90 rounded-2xl shadow-xl shadow-[#0E244D]/12 z-40 overflow-hidden animate-eb-fade">
-                  <div className="px-4 py-3.5 border-b border-slate-100 flex items-center justify-between">
-                    <span className="text-sm font-bold text-[#172B4D]">
-                      Thông báo ({unreadNotificationsCount} chưa đọc)
+                <div className="absolute right-0 mt-1.5 w-80 sm:w-96 bg-white border border-slate-200 rounded-xl shadow-lg z-40 overflow-hidden animate-eb-fade">
+                  <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
+                    <span className="text-xs font-bold text-[#0F172A]">
+                      Thông báo ({unreadNotificationsCount})
                     </span>
                     <button
                       type="button"
@@ -683,7 +627,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                       Xem tất cả
                     </button>
                   </div>
-                  <div className="max-h-80 overflow-y-auto divide-y divide-slate-100">
+                  <div className="max-h-72 overflow-y-auto divide-y divide-slate-100">
                     {visibleNotifications.slice(0, 5).map((n) => (
                       <button
                         key={n.id}
@@ -693,24 +637,22 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                           setNotifOpen(false);
                           navigate('notifications');
                         }}
-                        className={`w-full text-left px-4 py-3.5 hover:bg-slate-50 transition-colors cursor-pointer ${
-                          n.status !== 'READ' ? 'bg-[#EAF2FF]/50' : ''
+                        className={`w-full text-left px-4 py-3 hover:bg-slate-50 transition-colors cursor-pointer ${
+                          n.status !== 'READ' ? 'bg-blue-50/40' : ''
                         }`}
                       >
                         <div className="flex items-start justify-between gap-2">
-                          <p className="text-xs font-bold text-[#172B4D] line-clamp-1">{n.title}</p>
+                          <p className="text-xs font-semibold text-[#0F172A] line-clamp-1">{n.title}</p>
                           {n.status === 'READ' && (
                             <CheckCircle2 className="w-3.5 h-3.5 text-slate-300 shrink-0 mt-0.5" />
                           )}
                         </div>
-                        <p className="text-xs text-slate-600 mt-1 line-clamp-2 leading-relaxed">
-                          {n.body}
-                        </p>
+                        <p className="text-xs text-slate-500 mt-0.5 line-clamp-2">{n.body}</p>
                       </button>
                     ))}
                     {visibleNotifications.length === 0 && (
-                      <p className="px-4 py-8 text-center text-xs text-slate-500">
-                        Chưa có thông báo nào.
+                      <p className="px-4 py-6 text-center text-xs text-slate-400">
+                        Chưa có thông báo.
                       </p>
                     )}
                   </div>
@@ -718,21 +660,9 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
               )}
             </div>
 
-            {role !== 'PARENT' && (
-              <button
-                type="button"
-                onClick={() => navigate('ai-assistant')}
-                title="Trợ lý AI soạn thông báo & tổng hợp"
-                className="w-10 h-10 rounded-full flex items-center justify-center text-[#172B4D] hover:bg-[#F2F6FC] transition-colors cursor-pointer"
-                aria-label="Trợ lý AI"
-              >
-                <HelpCircle className="w-5 h-5" />
-              </button>
-            )}
+            <div className="h-5 w-px bg-slate-200 hidden sm:block" />
 
-            <div className="h-6 w-px bg-slate-200/90 hidden sm:block" />
-
-            {/* User Account Dropdown */}
+            {/* Profile */}
             <div className="relative">
               <button
                 type="button"
@@ -740,31 +670,28 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                   setAccountOpen((v) => !v);
                   setNotifOpen(false);
                 }}
-                className="flex items-center gap-2.5 pl-1 pr-2 py-1 rounded-full hover:bg-[#F2F6FC] transition-colors cursor-pointer"
+                className="flex items-center gap-2 pl-1 pr-2 py-1 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer"
               >
-                <Avatar name={activeUser?.displayName || 'User'} size="md" />
+                <Avatar name={activeUser?.displayName || 'User'} size="sm" />
                 <div className="hidden sm:block text-left">
-                  <div className="text-[13px] font-bold text-[#172B4D] leading-tight max-w-[145px] truncate">
+                  <div className="text-xs font-semibold text-[#0F172A] leading-tight max-w-[130px] truncate">
                     {activeUser?.displayName}
                   </div>
-                  <div className="text-[11px] text-slate-500 leading-tight mt-0.5">
+                  <div className="text-[11px] text-slate-500 leading-tight">
                     {ROLE_LABELS[role]}
                   </div>
                 </div>
-                <ChevronDown className="w-4 h-4 text-slate-400 hidden sm:block" />
+                <ChevronDown className="w-3.5 h-3.5 text-slate-400 hidden sm:block" />
               </button>
 
               {accountOpen && (
-                <div className="absolute right-0 mt-2 w-64 bg-white border border-slate-200/90 rounded-2xl shadow-xl shadow-[#0E244D]/12 z-40 p-2 animate-eb-fade">
-                  <div className="px-3 py-2.5 border-b border-slate-100">
-                    <p className="text-xs font-bold text-[#172B4D] truncate">
+                <div className="absolute right-0 mt-1.5 w-60 bg-white border border-slate-200 rounded-xl shadow-lg z-40 p-1.5 animate-eb-fade">
+                  <div className="px-3 py-2 border-b border-slate-100">
+                    <p className="text-xs font-semibold text-[#0F172A] truncate">
                       {activeUser?.displayName}
                     </p>
-                    <p className="text-[11px] text-slate-500 truncate mt-0.5">
-                      {activeUser?.username ? `TK: ${activeUser.username}` : activeUser?.email}
-                    </p>
-                    <p className="text-[11px] text-[#2563EB] font-semibold mt-1.5">
-                      Phân hệ hiện tại: {ROLE_LABELS[role]}
+                    <p className="text-[11px] text-slate-500 truncate">
+                      {activeUser?.username || activeUser?.email} · {ROLE_LABELS[role]}
                     </p>
                   </div>
                   {canSwitchTeacherMode && (
@@ -775,10 +702,10 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                           setAccountOpen(false);
                           switchTeacherWorkspace(role === 'GVCN' ? 'GVBM' : 'GVCN');
                         }}
-                        className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold text-[#172B4D] hover:bg-[#EAF2FF] transition-colors cursor-pointer"
+                        className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium text-[#0F172A] hover:bg-slate-50 transition-colors cursor-pointer"
                       >
-                        <Repeat2 className="w-4 h-4 text-[#2563EB]" />
-                        Chuyển sang {role === 'GVCN' ? 'Giáo viên Bộ môn (GVBM)' : 'Giáo viên Chủ nhiệm (GVCN)'}
+                        <Repeat2 className="w-3.5 h-3.5 text-[#2563EB]" />
+                        Chuyển sang {role === 'GVCN' ? 'GVBM' : 'GVCN'}
                       </button>
                       <button
                         type="button"
@@ -786,12 +713,25 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                           setAccountOpen(false);
                           openWorkspaceChooser();
                         }}
-                        className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-medium text-slate-600 hover:bg-slate-50 transition-colors cursor-pointer"
+                        className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-50 transition-colors cursor-pointer"
                       >
-                        <Layers className="w-4 h-4 text-slate-400" />
-                        Màn hình chọn phân hệ GVCN / GVBM
+                        <Layers className="w-3.5 h-3.5 text-slate-400" />
+                        Chọn phân hệ
                       </button>
                     </div>
+                  )}
+                  {role !== 'PARENT' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAccountOpen(false);
+                        navigate('ai-assistant');
+                      }}
+                      className="w-full mt-0.5 flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
+                    >
+                      <Sparkles className="w-3.5 h-3.5 text-[#2563EB]" />
+                      Trợ lý soạn thông báo
+                    </button>
                   )}
                   <button
                     type="button"
@@ -799,9 +739,9 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                       setAccountOpen(false);
                       signOutAll();
                     }}
-                    className="w-full mt-1 flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold text-[#EF4444] hover:bg-red-50 transition-colors cursor-pointer"
+                    className="w-full mt-0.5 flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold text-[#DC2626] hover:bg-red-50 transition-colors cursor-pointer"
                   >
-                    <LogOut className="w-4 h-4" />
+                    <LogOut className="w-3.5 h-3.5" />
                     Đăng xuất
                   </button>
                 </div>
@@ -811,13 +751,13 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
         </header>
 
         {/* Main Viewport */}
-        <main className="flex-1 px-4 py-4 sm:px-6 lg:px-7 lg:py-5 pb-20 lg:pb-8 max-w-[1520px] w-full mx-auto animate-eb-fade">
+        <main className="flex-1 px-4 py-5 sm:px-6 lg:px-7 max-w-[1440px] w-full mx-auto pb-20 lg:pb-8 animate-eb-fade">
           {children}
         </main>
       </div>
 
-      {/* Mobile Bottom Navigation Bar */}
-      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 h-14 bg-white/95 backdrop-blur-md border-t border-slate-200/90 flex items-center justify-around px-2 no-print shadow-[0_-2px_12px_rgba(14,36,77,0.06)]">
+      {/* Mobile Bottom Nav */}
+      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 h-14 bg-white border-t border-slate-200 flex items-center justify-around px-2 no-print">
         <button
           type="button"
           onClick={() => navigate(role === 'PARENT' ? 'parent-portal' : 'dashboard')}
@@ -827,8 +767,8 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
               : 'text-slate-500'
           }`}
         >
-          <Home className="w-[19px] h-[19px]" />
-          <span>{role === 'GVCN' ? 'Lớp CN' : 'Tổng quan'}</span>
+          <Home className="w-[18px] h-[18px]" />
+          <span>Tổng quan</span>
         </button>
 
         {role !== 'PARENT' && (
@@ -839,7 +779,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
               currentPage === 'violations' ? 'text-[#2563EB]' : 'text-slate-500'
             }`}
           >
-            <Activity className="w-[19px] h-[19px]" />
+            <Activity className="w-[18px] h-[18px]" />
             <span>Vi phạm</span>
           </button>
         )}
@@ -848,7 +788,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
           <button
             type="button"
             onClick={() => setQuickEntryOpen(true)}
-            className="flex items-center gap-1.5 bg-gradient-to-r from-[#2563EB] to-[#3B82F6] active:scale-95 text-white text-xs font-bold px-4 h-10 rounded-full shadow-[0_3px_12px_rgba(37,99,235,0.38)] transition-transform"
+            className="flex items-center gap-1 bg-[#2563EB] active:scale-95 text-white text-xs font-semibold px-3.5 h-9 rounded-lg transition-transform"
           >
             <Plus className="w-4 h-4" />
             <span>Ghi lỗi</span>
@@ -865,7 +805,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                 : 'text-slate-500'
             }`}
           >
-            <GraduationCap className="w-[19px] h-[19px]" />
+            <GraduationCap className="w-[18px] h-[18px]" />
             <span>Học sinh</span>
           </button>
         )}
@@ -877,9 +817,9 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             currentPage === 'notifications' ? 'text-[#2563EB]' : 'text-slate-500'
           }`}
         >
-          <Bell className="w-[19px] h-[19px]" />
+          <Bell className="w-[18px] h-[18px]" />
           {unreadNotificationsCount > 0 && (
-            <span className="absolute top-1.5 right-2 min-w-[14px] h-3.5 px-1 rounded-full bg-[#EF4444] text-white text-[9px] font-bold flex items-center justify-center">
+            <span className="absolute top-1.5 right-2 min-w-[14px] h-3.5 px-1 rounded-full bg-[#DC2626] text-white text-[9px] font-bold flex items-center justify-center">
               {unreadNotificationsCount}
             </span>
           )}

@@ -1,23 +1,14 @@
 import React, { useMemo, useState } from 'react';
 import {
-  AlertTriangle,
   ArrowRight,
   BarChart3,
-  BookOpen,
-  Building2,
   ChevronRight,
-  ClipboardList,
   Download,
   FileSpreadsheet,
-  Filter,
-  GraduationCap,
   Layers,
   PenLine,
-  RefreshCw,
-  ShieldAlert,
   TrendingDown,
   TrendingUp,
-  Users,
 } from 'lucide-react';
 import {
   Area,
@@ -34,7 +25,6 @@ import {
 import { useApp } from '../context/AppContext';
 import {
   EducationLevel,
-  LEVEL_RANGE_LABELS,
   ViolationLevel,
   ViolationRecord,
   getCurrentMonthKey,
@@ -50,7 +40,6 @@ import {
   ViolationStatusText,
   inputCls,
 } from '../components/ui/Primitives';
-import { BannerSchoolIllustration } from '../components/SchoolIllustration';
 import { exportToExcel } from '../utils/excel';
 
 const LEVEL_COLORS: Record<ViolationLevel, string> = {
@@ -523,107 +512,73 @@ export const DashboardPage: React.FC = () => {
 
     return (
       <div className="space-y-5">
-        {/* Hero Banner */}
-        <section className="relative overflow-hidden rounded-[20px] bg-gradient-to-r from-[#D9EAFF] via-[#EDF5FF] to-[#DCEBFF] border border-blue-200/70 shadow-sm px-5 sm:px-7 py-5">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 relative z-10">
-            <div className="flex items-center gap-4">
-              <BannerSchoolIllustration className="hidden sm:block w-36 h-20 shrink-0" />
-              <div>
-                <p className="text-xs font-bold uppercase tracking-wider text-[#2563EB]">
-                  Không gian Giáo viên Chủ nhiệm · {homeroomClass ? `Lớp ${homeroomClass.code}` : 'Lớp chủ nhiệm'}
-                </p>
-                <h1 className="text-xl sm:text-2xl font-extrabold text-[#172B4D] tracking-tight mt-0.5">
-                  Xin chào, {activeUser?.displayName}
-                </h1>
-                <p className="text-xs sm:text-sm text-slate-600 mt-1">
-                  Theo dõi điểm văn minh tháng ({currentMonth}) của toàn bộ học sinh lớp {homeroomClass?.code || ''} (khởi đầu 100đ, trừ theo cấp độ 1–4).
-                </p>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <Button variant="secondary" size="sm" onClick={() => handleExportHomeroomExcel('WEEK')}>
-                <FileSpreadsheet className="w-4 h-4 text-[#16A34A]" />
-                Excel lớp (Tuần)
-              </Button>
-              <Button variant="secondary" size="sm" onClick={() => handleExportHomeroomExcel('MONTH')}>
-                <Download className="w-4 h-4 text-[#2563EB]" />
-                Excel lớp (Tháng)
-              </Button>
-              <Button variant="brand" size="sm" onClick={() => setQuickEntryOpen(true)}>
-                <PenLine className="w-4 h-4" />
-                Ghi nhận lỗi nhanh
-              </Button>
-            </div>
-          </div>
-        </section>
-
-        {/* 4 Summary KPIs */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-          <div className="eb-card p-4">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-slate-500">Sĩ số lớp chủ nhiệm</span>
-              <span className="w-8 h-8 rounded-xl bg-[#EAF2FF] text-[#2563EB] flex items-center justify-center">
-                <Users className="w-4 h-4" />
-              </span>
-            </div>
-            <p className="text-2xl font-extrabold text-[#172B4D] tabular-nums mt-2">
-              {visibleStudents.length}
+        {/* Clean Page Header */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h1 className="text-xl sm:text-2xl font-extrabold text-[#0F172A] tracking-tight">
+              {homeroomClass ? `Lớp ${homeroomClass.code}` : 'Lớp chủ nhiệm'}
+            </h1>
+            <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
+              Tháng {currentMonth} · {activeUser?.displayName}
             </p>
-            <p className="text-[11px] text-slate-500 mt-0.5">Lớp {homeroomClass?.code || '—'}</p>
           </div>
 
-          <div className="eb-card p-4">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-slate-500">Điểm văn minh TB lớp</span>
-              <span className="w-8 h-8 rounded-xl bg-emerald-50 text-[#16A34A] flex items-center justify-center">
-                <GraduationCap className="w-4 h-4" />
-              </span>
-            </div>
-            <p className="text-2xl font-extrabold text-[#172B4D] tabular-nums mt-2">{classAvg}/100</p>
-            <p className="text-[11px] text-slate-500 mt-0.5">Khởi đầu tháng 100 điểm</p>
-          </div>
-
-          <div className="eb-card p-4">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-slate-500">Tổng lượt vi phạm tháng</span>
-              <span className="w-8 h-8 rounded-xl bg-amber-50 text-[#D97706] flex items-center justify-center">
-                <ClipboardList className="w-4 h-4" />
-              </span>
-            </div>
-            <p className="text-2xl font-extrabold text-[#172B4D] tabular-nums mt-2">{totalViolMonth}</p>
-            <p className="text-[11px] text-slate-500 mt-0.5">Ghi nhận bởi mọi giáo viên</p>
-          </div>
-
-          <div className="eb-card p-4">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-slate-500">Học sinh cần lưu ý</span>
-              <span className="w-8 h-8 rounded-xl bg-red-50 text-[#EF4444] flex items-center justify-center">
-                <AlertTriangle className="w-4 h-4" />
-              </span>
-            </div>
-            <p className="text-2xl font-extrabold text-[#EF4444] tabular-nums mt-2">{attentionCount}</p>
-            <p className="text-[11px] text-slate-500 mt-0.5">Điểm giảm hoặc tái phạm</p>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <Button variant="secondary" size="sm" onClick={() => handleExportHomeroomExcel('WEEK')}>
+              <FileSpreadsheet className="w-3.5 h-3.5 text-[#16A34A]" />
+              Excel tuần
+            </Button>
+            <Button variant="secondary" size="sm" onClick={() => handleExportHomeroomExcel('MONTH')}>
+              <Download className="w-3.5 h-3.5 text-[#2563EB]" />
+              Excel tháng
+            </Button>
+            <Button variant="brand" size="sm" onClick={() => setQuickEntryOpen(true)}>
+              <PenLine className="w-3.5 h-3.5" />
+              Ghi lỗi
+            </Button>
           </div>
         </div>
 
-        {/* Full Homeroom Class Student List */}
+        {/* 4 Summary KPIs */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="eb-card p-4">
+            <span className="text-xs font-medium text-slate-500">Sĩ số</span>
+            <p className="text-2xl font-bold text-[#0F172A] tabular-nums mt-1.5">
+              {visibleStudents.length}
+            </p>
+          </div>
+
+          <div className="eb-card p-4">
+            <span className="text-xs font-medium text-slate-500">Điểm TB lớp</span>
+            <p className="text-2xl font-bold text-[#0F172A] tabular-nums mt-1.5">
+              {classAvg}
+              <span className="text-xs font-medium text-slate-400">/100</span>
+            </p>
+          </div>
+
+          <div className="eb-card p-4">
+            <span className="text-xs font-medium text-slate-500">Lượt vi phạm tháng</span>
+            <p className="text-2xl font-bold text-[#0F172A] tabular-nums mt-1.5">{totalViolMonth}</p>
+          </div>
+
+          <div className="eb-card p-4">
+            <span className="text-xs font-medium text-slate-500">Cần lưu ý</span>
+            <p className="text-2xl font-bold text-[#DC2626] tabular-nums mt-1.5">{attentionCount}</p>
+          </div>
+        </div>
+
+        {/* Homeroom Student List */}
         <section className="eb-card overflow-hidden">
-          <div className="px-5 py-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <h2 className="text-base font-bold text-[#172B4D]">
-                Danh sách toàn bộ học sinh lớp {homeroomClass?.code || ''} ({gvcnStudentRows.length} HS)
-              </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Bấm vào từng học sinh để xem chi tiết toàn bộ lỗi do tất cả giáo viên ghi nhận và xuất báo cáo cá nhân.
-              </p>
-            </div>
+          <div className="px-4 py-3.5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <h2 className="text-sm font-bold text-[#0F172A]">
+              Học sinh ({gvcnStudentRows.length})
+            </h2>
             <input
               type="search"
               value={gvcnSearch}
               onChange={(e) => setGvcnSearch(e.target.value)}
-              placeholder="Tìm tên hoặc mã học sinh..."
-              className={`${inputCls} sm:w-64`}
+              placeholder="Tìm tên hoặc mã HS..."
+              className={`${inputCls} sm:w-60`}
             />
           </div>
 
@@ -750,20 +705,12 @@ export const DashboardPage: React.FC = () => {
           </div>
         </section>
 
-        {/* All Violations in Homeroom Class (by ALL teachers) with Multi-Filters */}
+        {/* Violations in Homeroom Class */}
         <section className="eb-card overflow-hidden">
-          <div className="px-5 py-4 border-b border-slate-100 space-y-3">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Filter className="w-4 h-4 text-[#2563EB]" />
-                <h2 className="text-base font-bold text-[#172B4D]">
-                  Tất cả lỗi vi phạm trong lớp ({gvcnFilteredViolations.length})
-                </h2>
-              </div>
-              <span className="text-xs text-slate-500">
-                Tổng hợp từ GVCN và toàn bộ GVBM giảng dạy tại lớp
-              </span>
-            </div>
+          <div className="px-4 py-3.5 border-b border-slate-100 space-y-3">
+            <h2 className="text-sm font-bold text-[#0F172A]">
+              Vi phạm trong lớp ({gvcnFilteredViolations.length})
+            </h2>
 
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
               <select
@@ -910,40 +857,29 @@ export const DashboardPage: React.FC = () => {
 
     return (
       <div className="space-y-5">
-        <section className="relative overflow-hidden rounded-[20px] bg-gradient-to-r from-[#D9EAFF] via-[#EDF5FF] to-[#DCEBFF] border border-blue-200/70 shadow-sm px-5 sm:px-7 py-6">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 relative z-10">
-            <div className="flex items-center gap-4">
-              <BannerSchoolIllustration className="hidden sm:block w-36 h-20 shrink-0" />
-              <div>
-                <p className="text-xs font-bold uppercase tracking-wider text-[#2563EB]">
-                  Giáo viên Bộ môn · Môn {activeUser?.subject || teachers.find((t) => t.userId === activeUser?.uid)?.subject || 'Giảng dạy'}
-                </p>
-                <h1 className="text-xl sm:text-2xl font-extrabold text-[#172B4D] tracking-tight mt-0.5">
-                  Xin chào, {activeUser?.displayName}
-                </h1>
-                <p className="text-xs sm:text-sm text-slate-600 mt-1">
-                  Chọn lớp → Chọn một hoặc nhiều học sinh → Chọn mã lỗi → Xác nhận gửi GVCN & Phụ huynh trong 10 giây.
-                </p>
-              </div>
-            </div>
-            <Button variant="brand" size="lg" onClick={() => setQuickEntryOpen(true)}>
-              <PenLine className="w-5 h-5" />
-              Ghi nhận lỗi vi phạm nhanh
-            </Button>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h1 className="text-xl sm:text-2xl font-extrabold text-[#0F172A] tracking-tight">
+              Giáo viên Bộ môn
+            </h1>
+            <p className="text-xs text-slate-500 mt-0.5">
+              {activeUser?.displayName} · Môn{' '}
+              {activeUser?.subject || teachers.find((t) => t.userId === activeUser?.uid)?.subject || 'Giảng dạy'}{' '}
+              · {myRecordedCount} lượt đã ghi
+            </p>
           </div>
-        </section>
+          <Button variant="brand" onClick={() => setQuickEntryOpen(true)}>
+            <PenLine className="w-4 h-4" />
+            Ghi nhận lỗi
+          </Button>
+        </div>
 
-        {/* Assigned classes quick access */}
-        <section className="space-y-3">
-          <div className="flex items-center justify-between">
-            <h2 className="text-base font-bold text-[#172B4D]">
-              Các lớp được phân công giảng dạy ({visibleClasses.length} lớp)
-            </h2>
-            <span className="text-xs text-slate-500">
-              Bạn đã ghi nhận <strong>{myRecordedCount}</strong> lượt vi phạm
-            </span>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+        {/* Assigned classes */}
+        <section className="space-y-2.5">
+          <h2 className="text-sm font-bold text-[#0F172A]">
+            Lớp giảng dạy ({visibleClasses.length})
+          </h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             {visibleClasses.map((cls) => {
               const clsStus = visibleStudents.filter((s) => s.classId === cls.id);
               const avg =
@@ -957,19 +893,15 @@ export const DashboardPage: React.FC = () => {
                 <div key={cls.id} className="eb-card p-4 flex flex-col justify-between gap-3">
                   <div>
                     <div className="flex items-center justify-between">
-                      <span className="text-base font-extrabold text-[#172B4D]">Lớp {cls.code}</span>
-                      <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-[#EAF2FF] text-[#2563EB]">
-                        {cls.educationLevel}
-                      </span>
+                      <span className="text-sm font-bold text-[#0F172A]">Lớp {cls.code}</span>
+                      <span className="text-xs font-medium text-slate-500">{cls.educationLevel}</span>
                     </div>
-                    <p className="text-xs text-slate-500 mt-1">GVCN: {cls.homeroomTeacherName}</p>
-                    <p className="text-xs text-slate-500">
-                      Sĩ số: {clsStus.length} HS · Điểm TB: <strong className="text-[#172B4D]">{avg}</strong>
+                    <p className="text-xs text-slate-500 mt-1 tabular-nums">
+                      {clsStus.length} HS · TB {avg}đ
                     </p>
                   </div>
-                  <div className="flex items-center gap-2 pt-2 border-t border-slate-100">
+                  <div className="flex items-center gap-2 pt-2.5 border-t border-slate-100">
                     <Button size="sm" variant="brand" className="flex-1" onClick={() => setQuickEntryOpen(true)}>
-                      <PenLine className="w-3.5 h-3.5" />
                       Ghi lỗi
                     </Button>
                     <Button
@@ -977,7 +909,7 @@ export const DashboardPage: React.FC = () => {
                       variant="secondary"
                       onClick={() => navigate('class-detail', { classId: cls.id })}
                     >
-                      Xem lớp
+                      Chi tiết
                     </Button>
                   </div>
                 </div>
@@ -988,9 +920,9 @@ export const DashboardPage: React.FC = () => {
 
         {/* Recent violations recorded */}
         <section className="eb-card overflow-hidden">
-          <div className="px-5 py-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <h2 className="text-base font-bold text-[#172B4D]">
-              Lịch sử ghi nhận vi phạm tại các lớp phụ trách ({myViolations.length})
+          <div className="px-4 py-3.5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <h2 className="text-sm font-bold text-[#0F172A]">
+              Lịch sử ghi nhận ({myViolations.length})
             </h2>
             <div className="flex items-center gap-2">
               <select
@@ -1097,211 +1029,234 @@ export const DashboardPage: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      {/* Sky-blue Luminous Executive Greeting Banner */}
-      <section className="relative overflow-hidden rounded-[20px] bg-gradient-to-r from-[#D9EAFF] via-[#EDF5FF] to-[#DCEBFF] border border-blue-200/70 shadow-sm px-5 sm:px-7 py-5">
-        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 relative z-10">
-          <div className="flex items-center gap-4">
-            <BannerSchoolIllustration className="hidden sm:block w-36 h-20 shrink-0" />
-            <div>
-              <p className="text-xs font-bold uppercase tracking-wider text-[#2563EB]">
-                {role === 'BGH' ? 'Dashboard Điều hành Ban Giám Hiệu' : 'Dashboard Quản trị Toàn trường'} · {activeScopeTitle}
-              </p>
-              <h1 className="text-xl sm:text-2xl font-extrabold text-[#172B4D] tracking-tight mt-0.5">
-                Xin chào, {activeUser?.displayName}
-              </h1>
-              <p className="text-xs sm:text-sm text-slate-600 mt-1">
-                Thang điểm văn minh tháng: khởi đầu <strong>100đ</strong> · Cấp 1 (-2đ), Cấp 2 (-5đ), Cấp 3 (-7đ), Cấp 4 (-10đ).
-              </p>
-            </div>
+      {/* Clean Top Row: Title + Compact Scope Filters */}
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl sm:text-2xl font-extrabold text-[#0F172A] tracking-tight">
+            Tổng quan
+          </h1>
+          <p className="text-xs text-slate-500 mt-0.5">
+            {activeScopeTitle} · Tháng {currentMonth}
+          </p>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+          <select
+            value={bghMonthFilter}
+            onChange={(e) => setBghMonthFilter(e.target.value as 'CURRENT' | 'ALL')}
+            className="rounded-lg bg-white border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-[#0F172A] focus:outline-none focus:border-[#2563EB]"
+            aria-label="Lọc tháng"
+          >
+            <option value="CURRENT">Tháng {currentMonth}</option>
+            <option value="ALL">Tất cả tháng</option>
+          </select>
+
+          <select
+            value={bghWeekFilter}
+            onChange={(e) => setBghWeekFilter(e.target.value as typeof bghWeekFilter)}
+            className="rounded-lg bg-white border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-[#0F172A] focus:outline-none focus:border-[#2563EB]"
+            aria-label="Lọc tuần"
+          >
+            <option value="ALL">Mọi tuần</option>
+            <option value="1">Tuần 1</option>
+            <option value="2">Tuần 2</option>
+            <option value="3">Tuần 3</option>
+            <option value="4">Tuần 4</option>
+          </select>
+
+          <select
+            value={bghLevelEdu}
+            onChange={(e) => {
+              setBghLevelEdu(e.target.value as 'ALL' | EducationLevel);
+              setBghGrade('ALL');
+              setBghClassId('ALL');
+            }}
+            className="rounded-lg bg-white border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-[#0F172A] focus:outline-none focus:border-[#2563EB]"
+            aria-label="Lọc cấp học"
+          >
+            <option value="ALL">Cả 2 cấp</option>
+            <option value="THCS">THCS</option>
+            <option value="THPT">THPT</option>
+          </select>
+
+          <select
+            value={bghGrade === 'ALL' ? 'ALL' : String(bghGrade)}
+            onChange={(e) => {
+              const v = e.target.value;
+              setBghGrade(v === 'ALL' ? 'ALL' : Number(v));
+              setBghClassId('ALL');
+            }}
+            className="rounded-lg bg-white border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-[#0F172A] focus:outline-none focus:border-[#2563EB]"
+            aria-label="Lọc khối"
+          >
+            <option value="ALL">Mọi khối</option>
+            {availableGrades.map((g) => (
+              <option key={g} value={String(g)}>
+                Khối {g}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={bghClassId}
+            onChange={(e) => setBghClassId(e.target.value)}
+            className="rounded-lg bg-white border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-[#0F172A] focus:outline-none focus:border-[#2563EB]"
+            aria-label="Lọc lớp"
+          >
+            <option value="ALL">Mọi lớp</option>
+            {availableClassesForFilter.map((c) => (
+              <option key={c.id} value={c.id}>
+                Lớp {c.code}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      {/* 4 Clean Primary KPI Cards */}
+      <section className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="eb-card p-4">
+          <span className="text-xs font-medium text-slate-500">Điểm văn minh TB</span>
+          <div className="mt-1.5 flex items-baseline gap-1.5">
+            <span className="text-2xl font-bold text-[#0F172A] tabular-nums">{bghAvgScore}</span>
+            <span className="text-xs text-slate-400">/100</span>
           </div>
+        </div>
 
-          {/* Global Multi-Filter Strip: Month, Week, Education Level, Grade, Class */}
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-            <select
-              value={bghMonthFilter}
-              onChange={(e) => setBghMonthFilter(e.target.value as 'CURRENT' | 'ALL')}
-              className="rounded-xl bg-white/95 border border-blue-200/80 px-3 py-2 text-xs font-semibold text-[#172B4D] focus:outline-none focus:ring-2 focus:ring-[#3B82F6]"
-              aria-label="Lọc tháng"
-            >
-              <option value="CURRENT">Tháng {currentMonth}</option>
-              <option value="ALL">Tất cả tháng</option>
-            </select>
+        <div className="eb-card p-4">
+          <span className="text-xs font-medium text-slate-500">Học sinh</span>
+          <div className="mt-1.5 flex items-baseline gap-2">
+            <span className="text-2xl font-bold text-[#0F172A] tabular-nums">
+              {bghScopedStudents.length}
+            </span>
+            <span className="text-xs text-slate-400 tabular-nums">
+              {bghClassId !== 'ALL' ? '1 lớp' : `${availableClassesForFilter.length} lớp`}
+            </span>
+          </div>
+        </div>
 
-            <select
-              value={bghWeekFilter}
-              onChange={(e) => setBghWeekFilter(e.target.value as typeof bghWeekFilter)}
-              className="rounded-xl bg-white/95 border border-blue-200/80 px-3 py-2 text-xs font-semibold text-[#172B4D] focus:outline-none focus:ring-2 focus:ring-[#3B82F6]"
-              aria-label="Lọc tuần"
-            >
-              <option value="ALL">Tất cả tuần</option>
-              <option value="1">Tuần 1</option>
-              <option value="2">Tuần 2</option>
-              <option value="3">Tuần 3</option>
-              <option value="4">Tuần 4</option>
-            </select>
+        <div className="eb-card p-4">
+          <span className="text-xs font-medium text-slate-500">Lượt vi phạm</span>
+          <div className="mt-1.5 flex items-baseline gap-2">
+            <span className="text-2xl font-bold text-[#0F172A] tabular-nums">
+              {bghScopedViolations.length}
+            </span>
+            <span className="text-xs text-slate-500 tabular-nums">
+              {repeatViolationsCount} tái phạm
+            </span>
+          </div>
+        </div>
 
-            <select
-              value={bghLevelEdu}
-              onChange={(e) => {
-                setBghLevelEdu(e.target.value as 'ALL' | EducationLevel);
-                setBghGrade('ALL');
-                setBghClassId('ALL');
-              }}
-              className="rounded-xl bg-white/95 border border-blue-200/80 px-3 py-2 text-xs font-semibold text-[#172B4D] focus:outline-none focus:ring-2 focus:ring-[#3B82F6]"
-              aria-label="Lọc cấp học"
-            >
-              <option value="ALL">Tất cả cấp học</option>
-              <option value="THCS">Cấp THCS (6–9)</option>
-              <option value="THPT">Cấp THPT (10–12)</option>
-            </select>
-
-            <select
-              value={bghGrade === 'ALL' ? 'ALL' : String(bghGrade)}
-              onChange={(e) => {
-                const v = e.target.value;
-                setBghGrade(v === 'ALL' ? 'ALL' : Number(v));
-                setBghClassId('ALL');
-              }}
-              className="rounded-xl bg-white/95 border border-blue-200/80 px-3 py-2 text-xs font-semibold text-[#172B4D] focus:outline-none focus:ring-2 focus:ring-[#3B82F6]"
-              aria-label="Lọc khối"
-            >
-              <option value="ALL">Tất cả khối</option>
-              {availableGrades.map((g) => (
-                <option key={g} value={String(g)}>
-                  Khối {g}
-                </option>
-              ))}
-            </select>
-
-            <select
-              value={bghClassId}
-              onChange={(e) => setBghClassId(e.target.value)}
-              className="rounded-xl bg-white/95 border border-blue-200/80 px-3 py-2 text-xs font-semibold text-[#172B4D] focus:outline-none focus:ring-2 focus:ring-[#3B82F6]"
-              aria-label="Lọc lớp"
-            >
-              <option value="ALL">Tất cả lớp</option>
-              {availableClassesForFilter.map((c) => (
-                <option key={c.id} value={c.id}>
-                  Lớp {c.code}
-                </option>
-              ))}
-            </select>
+        <div className="eb-card p-4">
+          <span className="text-xs font-medium text-slate-500">Cấp 3–4 · Cảnh báo</span>
+          <div className="mt-1.5 flex items-baseline gap-2">
+            <span className="text-2xl font-bold text-[#DC2626] tabular-nums">
+              {severeViolationsCount}
+            </span>
+            <span className="text-xs text-slate-500 tabular-nums">
+              · {bghScopedAlerts.length} cảnh báo mở
+            </span>
           </div>
         </div>
       </section>
 
-      {/* Interactive Hierarchical Drill-Down Breadcrumb + Cards */}
-      <section className="eb-card p-4 sm:p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1.5 text-xs sm:text-sm font-semibold">
-            <button
-              type="button"
-              onClick={() => {
-                setBghLevelEdu('ALL');
-                setBghGrade('ALL');
-                setBghClassId('ALL');
-              }}
-              className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
-                bghLevelEdu === 'ALL' && bghGrade === 'ALL' && bghClassId === 'ALL'
-                  ? 'bg-[#172B4D] text-white'
-                  : 'text-[#2563EB] hover:bg-[#EAF2FF]'
-              }`}
-            >
-              Toàn trường
-            </button>
-            {bghLevelEdu !== 'ALL' && (
-              <>
-                <ChevronRight className="w-4 h-4 text-slate-400" />
-                <button
-                  type="button"
-                  onClick={() => {
-                    setBghGrade('ALL');
-                    setBghClassId('ALL');
-                  }}
-                  className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
-                    bghGrade === 'ALL' && bghClassId === 'ALL'
-                      ? 'bg-[#172B4D] text-white'
-                      : 'text-[#2563EB] hover:bg-[#EAF2FF]'
-                  }`}
-                >
-                  Cấp {bghLevelEdu}
-                </button>
-              </>
-            )}
-            {bghGrade !== 'ALL' && (
-              <>
-                <ChevronRight className="w-4 h-4 text-slate-400" />
-                <button
-                  type="button"
-                  onClick={() => setBghClassId('ALL')}
-                  className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
-                    bghClassId === 'ALL'
-                      ? 'bg-[#172B4D] text-white'
-                      : 'text-[#2563EB] hover:bg-[#EAF2FF]'
-                  }`}
-                >
-                  Khối {bghGrade}
-                </button>
-              </>
-            )}
-            {bghClassId !== 'ALL' && (
-              <>
-                <ChevronRight className="w-4 h-4 text-slate-400" />
-                <span className="px-2.5 py-1 rounded-lg bg-[#172B4D] text-white">
-                  Lớp {visibleClasses.find((c) => c.id === bghClassId)?.code}
-                </span>
-              </>
-            )}
-          </div>
-
-          <span className="text-xs text-slate-500">
-            Bấm vào từng cấp / khối / lớp để xem chi tiết điểm văn minh và thống kê tương ứng
-          </span>
+      {/* Hierarchical Drill-Down */}
+      <section className="eb-card overflow-hidden">
+        <div className="px-4 py-3 border-b border-slate-100 flex flex-wrap items-center gap-1.5 text-xs font-semibold">
+          <button
+            type="button"
+            onClick={() => {
+              setBghLevelEdu('ALL');
+              setBghGrade('ALL');
+              setBghClassId('ALL');
+            }}
+            className={`px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
+              bghLevelEdu === 'ALL' && bghGrade === 'ALL' && bghClassId === 'ALL'
+                ? 'bg-[#0F172A] text-white'
+                : 'text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            Toàn trường
+          </button>
+          {bghLevelEdu !== 'ALL' && (
+            <>
+              <ChevronRight className="w-3.5 h-3.5 text-slate-300" />
+              <button
+                type="button"
+                onClick={() => {
+                  setBghGrade('ALL');
+                  setBghClassId('ALL');
+                }}
+                className={`px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
+                  bghGrade === 'ALL' && bghClassId === 'ALL'
+                    ? 'bg-[#0F172A] text-white'
+                    : 'text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                {bghLevelEdu}
+              </button>
+            </>
+          )}
+          {bghGrade !== 'ALL' && (
+            <>
+              <ChevronRight className="w-3.5 h-3.5 text-slate-300" />
+              <button
+                type="button"
+                onClick={() => setBghClassId('ALL')}
+                className={`px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
+                  bghClassId === 'ALL'
+                    ? 'bg-[#0F172A] text-white'
+                    : 'text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                Khối {bghGrade}
+              </button>
+            </>
+          )}
+          {bghClassId !== 'ALL' && (
+            <>
+              <ChevronRight className="w-3.5 h-3.5 text-slate-300" />
+              <span className="px-2.5 py-1 rounded-md bg-[#0F172A] text-white">
+                Lớp {visibleClasses.find((c) => c.id === bghClassId)?.code}
+              </span>
+            </>
+          )}
         </div>
 
-        {/* Drill-down Cards OR Class Student Table when at Class level */}
         {drillDownCards.length > 0 ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-100">
             {drillDownCards.map((card) => (
               <button
                 key={card.key}
                 type="button"
                 onClick={card.onClick}
-                className="text-left p-4 rounded-2xl border border-slate-200/90 bg-slate-50/50 hover:bg-[#F5F9FF] hover:border-[#3B82F6]/60 transition-all cursor-pointer group"
+                className="text-left p-4 hover:bg-slate-50/80 transition-colors cursor-pointer group"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-bold text-sm text-[#172B4D] group-hover:text-[#2563EB]">
+                  <span className="font-bold text-sm text-[#0F172A] group-hover:text-[#2563EB]">
                     {card.title}
                   </span>
-                  <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-[#2563EB] group-hover:translate-x-0.5 transition-all" />
+                  <ArrowRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-[#2563EB] transition-colors" />
                 </div>
-                <p className="text-xs text-slate-500 mt-1">{card.subtitle}</p>
-                <div className="mt-3 pt-2.5 border-t border-slate-200/70 flex items-baseline justify-between">
-                  <div>
-                    <span className="text-[11px] text-slate-500 block">Điểm TB</span>
-                    <span className="text-lg font-extrabold text-[#172B4D] tabular-nums">
-                      {card.avgScore}
-                    </span>
-                  </div>
-                  <div className="text-right">
-                    <span className="text-[11px] text-slate-500 block">Lượt vi phạm</span>
-                    <span className="text-sm font-bold text-[#EF4444] tabular-nums">
-                      {card.violations} lượt
-                    </span>
-                  </div>
+                <p className="text-xs text-slate-500 mt-0.5">{card.subtitle}</p>
+                <div className="mt-3 flex items-baseline justify-between tabular-nums">
+                  <span className="text-base font-bold text-[#0F172A]">{card.avgScore}đ</span>
+                  <span className="text-xs font-semibold text-[#DC2626]">
+                    {card.violations} lỗi
+                  </span>
                 </div>
               </button>
             ))}
           </div>
         ) : (
-          <div className="overflow-x-auto border border-slate-100 rounded-xl">
+          <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead>
-                <tr className="bg-slate-50/80 border-b border-slate-100 text-[11px] font-bold text-slate-500">
+                <tr className="bg-slate-50/70 border-b border-slate-100 text-[11px] font-semibold text-slate-500">
                   <th className="py-2.5 px-4">Học sinh</th>
-                  <th className="py-2.5 px-4">Điểm văn minh</th>
-                  <th className="py-2.5 px-4 text-center">Lượt vi phạm</th>
-                  <th className="py-2.5 px-4">Đánh giá</th>
+                  <th className="py-2.5 px-4">Điểm</th>
+                  <th className="py-2.5 px-4 text-center">Vi phạm</th>
+                  <th className="py-2.5 px-4">Mức</th>
                   <th className="py-2.5 px-4 text-right">Hồ sơ</th>
                 </tr>
               </thead>
@@ -1314,25 +1269,21 @@ export const DashboardPage: React.FC = () => {
                     <tr
                       key={stu.id}
                       onClick={() => navigate('student-profile', { studentId: stu.id })}
-                      className="hover:bg-[#F5F9FF] cursor-pointer"
+                      className="hover:bg-slate-50 cursor-pointer"
                     >
-                      <td className="py-2.5 px-4 font-bold text-[#172B4D]">
+                      <td className="py-2.5 px-4 font-semibold text-[#0F172A]">
                         {stu.fullName}{' '}
                         <span className="text-xs font-mono font-normal text-slate-400">
-                          ({stu.studentCode})
+                          {stu.studentCode}
                         </span>
                       </td>
-                      <td className="py-2.5 px-4 font-extrabold tabular-nums text-[#172B4D]">
-                        {sc}/100đ
-                      </td>
+                      <td className="py-2.5 px-4 font-bold tabular-nums text-[#0F172A]">{sc}</td>
                       <td className="py-2.5 px-4 text-center tabular-nums">
                         {m?.violationCountMonth ?? 0}
                       </td>
-                      <td className="py-2.5 px-4 text-xs font-semibold text-slate-600">
-                        {tier.label}
-                      </td>
-                      <td className="py-2.5 px-4 text-right text-xs font-bold text-[#2563EB]">
-                        Xem chi tiết →
+                      <td className="py-2.5 px-4 text-xs text-slate-600">{tier.label}</td>
+                      <td className="py-2.5 px-4 text-right text-xs font-semibold text-[#2563EB]">
+                        Chi tiết →
                       </td>
                     </tr>
                   );
@@ -1343,89 +1294,6 @@ export const DashboardPage: React.FC = () => {
         )}
       </section>
 
-      {/* 6 Executive KPI Cards (Zero positive/reward metrics) */}
-      <section className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3.5">
-        <div className="eb-card p-4">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500">Điểm văn minh TB</span>
-            <span className="w-8 h-8 rounded-xl bg-emerald-50 text-[#16A34A] flex items-center justify-center">
-              <GraduationCap className="w-4 h-4" />
-            </span>
-          </div>
-          <p className="text-2xl font-extrabold text-[#172B4D] tabular-nums mt-2">{bghAvgScore}</p>
-          <p className="text-[11px] text-slate-500 mt-0.5">Thang điểm 100/tháng</p>
-        </div>
-
-        <div className="eb-card p-4">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500">Tổng học sinh</span>
-            <span className="w-8 h-8 rounded-xl bg-[#EAF2FF] text-[#2563EB] flex items-center justify-center">
-              <Users className="w-4 h-4" />
-            </span>
-          </div>
-          <p className="text-2xl font-extrabold text-[#172B4D] tabular-nums mt-2">
-            {bghScopedStudents.length}
-          </p>
-          <p className="text-[11px] text-slate-500 mt-0.5">
-            {bghClassId !== 'ALL' ? '1 lớp đang chọn' : `${availableClassesForFilter.length} lớp`}
-          </p>
-        </div>
-
-        <div className="eb-card p-4">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500">Tổng lượt vi phạm</span>
-            <span className="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
-              <ClipboardList className="w-4 h-4" />
-            </span>
-          </div>
-          <p className="text-2xl font-extrabold text-[#172B4D] tabular-nums mt-2">
-            {bghScopedViolations.length}
-          </p>
-          <p className="text-[11px] text-slate-500 mt-0.5">
-            -{bghScopedViolations.reduce((s, v) => s + v.pointsDeducted, 0)}đ tổng trừ
-          </p>
-        </div>
-
-        <div className="eb-card p-4">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500">Lượt tái phạm</span>
-            <span className="w-8 h-8 rounded-xl bg-amber-50 text-[#D97706] flex items-center justify-center">
-              <RefreshCw className="w-4 h-4" />
-            </span>
-          </div>
-          <p className="text-2xl font-extrabold text-[#172B4D] tabular-nums mt-2">
-            {repeatViolationsCount}
-          </p>
-          <p className="text-[11px] text-slate-500 mt-0.5">Cùng mã lỗi ≥ 2 lần/tháng</p>
-        </div>
-
-        <div className="eb-card p-4">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500">Vi phạm Cấp 3–4</span>
-            <span className="w-8 h-8 rounded-xl bg-red-50 text-[#EF4444] flex items-center justify-center">
-              <ShieldAlert className="w-4 h-4" />
-            </span>
-          </div>
-          <p className="text-2xl font-extrabold text-[#EF4444] tabular-nums mt-2">
-            {severeViolationsCount}
-          </p>
-          <p className="text-[11px] text-slate-500 mt-0.5">Mức trừ -7đ và -10đ</p>
-        </div>
-
-        <div className="eb-card p-4">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500">Cảnh báo đang mở</span>
-            <span className="w-8 h-8 rounded-xl bg-orange-50 text-orange-600 flex items-center justify-center">
-              <AlertTriangle className="w-4 h-4" />
-            </span>
-          </div>
-          <p className="text-2xl font-extrabold text-[#172B4D] tabular-nums mt-2">
-            {bghScopedAlerts.length}
-          </p>
-          <p className="text-[11px] text-slate-500 mt-0.5">Cần GVCN theo dõi</p>
-        </div>
-      </section>
-
       {/* Main Analytics Grid (At EVERY drill-down level): Trend + Level Ratio + Top 5 Codes */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
         {/* Left 8 cols */}
@@ -1434,11 +1302,8 @@ export const DashboardPage: React.FC = () => {
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
             <div className="eb-card p-5 lg:col-span-7">
               <div className="flex items-center justify-between mb-4">
-                <div>
-                  <h2 className="text-sm font-bold text-[#172B4D]">Biến động lỗi vi phạm theo thời gian</h2>
-                  <p className="text-xs text-slate-500">Số lượt ghi nhận 12 ngày gần nhất · {activeScopeTitle}</p>
-                </div>
-                <BarChart3 className="w-4 h-4 text-[#2563EB]" />
+                <h2 className="text-sm font-bold text-[#0F172A]">Biến động 12 ngày</h2>
+                <BarChart3 className="w-4 h-4 text-slate-400" />
               </div>
               <div className="h-[220px]">
                 <ResponsiveContainer width="100%" height="100%">
@@ -1475,11 +1340,8 @@ export const DashboardPage: React.FC = () => {
 
             <div className="eb-card p-5 lg:col-span-5">
               <div className="flex items-center justify-between mb-3">
-                <div>
-                  <h2 className="text-sm font-bold text-[#172B4D]">Tỷ lệ lỗi Cấp 1 – 4 (%)</h2>
-                  <p className="text-xs text-slate-500">Phân bố theo mức trừ điểm</p>
-                </div>
-                <Layers className="w-4 h-4 text-[#2563EB]" />
+                <h2 className="text-sm font-bold text-[#0F172A]">Tỷ lệ theo nhóm</h2>
+                <Layers className="w-4 h-4 text-slate-400" />
               </div>
               <div className="flex items-center gap-3">
                 <div className="w-[140px] h-[165px] relative shrink-0">
@@ -1536,25 +1398,18 @@ export const DashboardPage: React.FC = () => {
           {/* Row 2: Top 5 Most Common Violation Codes */}
           <div className="eb-card p-5">
             <div className="flex items-center justify-between mb-4">
-              <div>
-                <h2 className="text-sm font-bold text-[#172B4D]">Top 5 mã lỗi phổ biến nhất</h2>
-                <p className="text-xs text-slate-500">
-                  Thống kê tự động theo phạm vi đang chọn ({activeScopeTitle})
-                </p>
-              </div>
+              <h2 className="text-sm font-bold text-[#0F172A]">Top 5 mã lỗi</h2>
               <button
                 type="button"
                 onClick={() => navigate('reports')}
-                className="text-xs font-bold text-[#2563EB] hover:underline cursor-pointer"
+                className="text-xs font-semibold text-[#2563EB] hover:underline cursor-pointer"
               >
-                Báo cáo chi tiết →
+                Báo cáo →
               </button>
             </div>
 
             {bghTop5Codes.length === 0 ? (
-              <p className="text-sm text-slate-400 py-6 text-center">
-                Chưa ghi nhận lỗi vi phạm nào trong phạm vi lọc hiện tại.
-              </p>
+              <p className="text-sm text-slate-400 py-6 text-center">Chưa có dữ liệu.</p>
             ) : (
               <div className="space-y-3.5">
                 {bghTop5Codes.map((item, idx) => {
@@ -1563,20 +1418,20 @@ export const DashboardPage: React.FC = () => {
                     <div key={item.code} className="space-y-1.5">
                       <div className="flex items-center justify-between gap-2 text-xs">
                         <div className="flex items-center gap-2 min-w-0">
-                          <span className="w-5 h-5 rounded-md bg-slate-100 text-[#172B4D] font-bold flex items-center justify-center shrink-0">
-                            {idx + 1}
+                          <span className="text-slate-400 font-semibold tabular-nums w-4 shrink-0">
+                            {idx + 1}.
                           </span>
                           <span className="font-mono font-bold text-[#2563EB] shrink-0">
                             {item.code}
                           </span>
-                          <span className="font-semibold text-[#172B4D] truncate">
+                          <span className="font-semibold text-[#0F172A] truncate">
                             {item.nameVi}
                           </span>
-                          <span className="text-[10px] font-bold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded shrink-0">
-                            Nhóm {item.level} ({LEVEL_RANGE_LABELS[item.level]})
+                          <span className="shrink-0">
+                            <LevelLabel level={item.level} />
                           </span>
                         </div>
-                        <span className="font-extrabold text-[#172B4D] tabular-nums shrink-0">
+                        <span className="font-bold text-[#0F172A] tabular-nums shrink-0">
                           {item.count} lượt (-{item.totalPoints}đ)
                         </span>
                       </div>
@@ -1595,14 +1450,14 @@ export const DashboardPage: React.FC = () => {
 
           {/* Row 3: Latest Violations Table */}
           <div className="eb-card overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
-              <h2 className="text-sm font-bold text-[#172B4D]">Sự việc vi phạm mới nhất</h2>
+            <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
+              <h2 className="text-sm font-bold text-[#0F172A]">Vi phạm mới nhất</h2>
               <button
                 type="button"
                 onClick={() => navigate('violations')}
-                className="text-xs font-bold text-[#2563EB] hover:underline cursor-pointer"
+                className="text-xs font-semibold text-[#2563EB] hover:underline cursor-pointer"
               >
-                Xem tất cả →
+                Tất cả →
               </button>
             </div>
             {recentViolations.length === 0 ? (
@@ -1666,49 +1521,38 @@ export const DashboardPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Right 4 cols: Prominent Alerts + Students Needing Attention */}
-        <div className="xl:col-span-4 space-y-5">
+        {/* Right 4 cols: Alerts + Low-Score Students */}
+        <div className="xl:col-span-4 space-y-4">
           {/* Prominent Alerts */}
-          <div className="eb-card p-5 space-y-3.5">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <span className="w-7 h-7 rounded-lg bg-red-50 text-[#EF4444] flex items-center justify-center">
-                  <AlertTriangle className="w-4 h-4" />
-                </span>
-                <h2 className="text-sm font-bold text-[#172B4D]">Cảnh báo nổi bật</h2>
-              </div>
+          <div className="eb-card overflow-hidden">
+            <div className="px-4 py-3.5 border-b border-slate-100 flex items-center justify-between">
+              <h2 className="text-sm font-bold text-[#0F172A]">Cảnh báo ({bghScopedAlerts.length})</h2>
               <button
                 type="button"
                 onClick={() => navigate('alerts')}
-                className="text-xs font-bold text-[#2563EB] hover:underline cursor-pointer"
+                className="text-xs font-semibold text-[#2563EB] hover:underline cursor-pointer"
               >
-                Xem tất cả →
+                Tất cả →
               </button>
             </div>
 
             {bghScopedAlerts.length === 0 ? (
-              <p className="text-xs text-slate-400 py-4 text-center">
-                Không có cảnh báo đang mở trong phạm vi này.
-              </p>
+              <p className="text-xs text-slate-400 py-6 text-center">Không có cảnh báo mở.</p>
             ) : (
-              <div className="space-y-2.5">
+              <div className="divide-y divide-slate-100">
                 {bghScopedAlerts.map((a) => (
                   <button
                     key={a.id}
                     type="button"
                     onClick={() => navigate('student-profile', { studentId: a.studentId })}
-                    className="w-full text-left p-3 rounded-xl border border-red-100 bg-red-50/40 hover:bg-red-50/80 transition-colors cursor-pointer flex items-start gap-3"
+                    className="w-full text-left px-4 py-3 hover:bg-slate-50 transition-colors cursor-pointer flex items-start gap-2.5"
                   >
                     <Avatar name={a.studentName} size="sm" />
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-1">
-                        <p className="text-xs font-bold text-[#172B4D] truncate">
-                          {a.studentName} – {a.className}
-                        </p>
-                        <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                      </div>
-                      <p className="text-[11px] font-semibold text-red-700 mt-0.5">{a.type}</p>
-                      <p className="text-[11px] text-slate-600 line-clamp-2 mt-0.5">{a.reason}</p>
+                      <p className="text-xs font-semibold text-[#0F172A] truncate">
+                        {a.studentName} · {a.className}
+                      </p>
+                      <p className="text-[11px] text-[#DC2626] mt-0.5 truncate">{a.reason}</p>
                     </div>
                   </button>
                 ))}
@@ -1716,77 +1560,58 @@ export const DashboardPage: React.FC = () => {
             )}
           </div>
 
-          {/* Students Needing Attention */}
-          <div className="eb-card p-5 space-y-3.5">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <span className="w-7 h-7 rounded-lg bg-[#EAF2FF] text-[#2563EB] flex items-center justify-center">
-                  <Building2 className="w-4 h-4" />
-                </span>
-                <h2 className="text-sm font-bold text-[#172B4D]">Học sinh điểm văn minh thấp</h2>
-              </div>
+          {/* Low-Score Students */}
+          <div className="eb-card overflow-hidden">
+            <div className="px-4 py-3.5 border-b border-slate-100 flex items-center justify-between">
+              <h2 className="text-sm font-bold text-[#0F172A]">Điểm thấp</h2>
               <button
                 type="button"
                 onClick={() => navigate('scores')}
-                className="text-xs font-bold text-[#2563EB] hover:underline cursor-pointer"
+                className="text-xs font-semibold text-[#2563EB] hover:underline cursor-pointer"
               >
                 Bảng điểm →
               </button>
             </div>
 
             {bghAttentionStudents.length === 0 ? (
-              <p className="text-xs text-slate-400 py-4 text-center">
-                Toàn bộ học sinh đang duy trì điểm văn minh ổn định.
-              </p>
+              <p className="text-xs text-slate-400 py-6 text-center">Tất cả học sinh ổn định.</p>
             ) : (
-              <div className="space-y-2.5">
-                {bghAttentionStudents.map((m) => {
-                  const tier = m.monthlyRank ?? getScoreTier(m.currentScore, settings);
-                  return (
-                    <button
-                      key={m.student.id}
-                      type="button"
-                      onClick={() => navigate('student-profile', { studentId: m.student.id })}
-                      className="w-full text-left p-3 rounded-xl border border-slate-100 hover:border-blue-200 hover:bg-[#F5F9FF] transition-colors cursor-pointer flex items-center gap-3"
-                    >
-                      <Avatar name={m.student.fullName} size="sm" />
-                      <div className="min-w-0 flex-1">
-                        <p className="text-xs font-bold text-[#172B4D] truncate">
-                          {m.student.fullName}
-                        </p>
-                        <p className="text-[11px] text-slate-500">
-                          {m.student.className} · {m.violationCountMonth} lượt vi phạm
-                        </p>
-                      </div>
-                      <div className="text-right shrink-0">
-                        <span className="text-sm font-extrabold text-[#EF4444] tabular-nums block">
-                          {m.currentScore}đ
-                        </span>
-                        <span className="text-[10px] font-semibold text-amber-700">{tier.label}</span>
-                      </div>
-                    </button>
-                  );
-                })}
+              <div className="divide-y divide-slate-100">
+                {bghAttentionStudents.map((m) => (
+                  <button
+                    key={m.student.id}
+                    type="button"
+                    onClick={() => navigate('student-profile', { studentId: m.student.id })}
+                    className="w-full text-left px-4 py-3 hover:bg-slate-50 transition-colors cursor-pointer flex items-center gap-2.5"
+                  >
+                    <Avatar name={m.student.fullName} size="sm" />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-semibold text-[#0F172A] truncate">
+                        {m.student.fullName}
+                      </p>
+                      <p className="text-[11px] text-slate-500">
+                        {m.student.className} · {m.violationCountMonth} lỗi
+                      </p>
+                    </div>
+                    <span className="text-sm font-bold text-[#DC2626] tabular-nums shrink-0">
+                      {m.currentScore}đ
+                    </span>
+                  </button>
+                ))}
               </div>
             )}
           </div>
 
-          {/* Quick Actions Panel */}
-          <div className="eb-card p-5 space-y-2.5">
-            <h2 className="text-sm font-bold text-[#172B4D] flex items-center gap-2">
-              <BookOpen className="w-4 h-4 text-[#2563EB]" />
-              Thao tác nhanh
-            </h2>
-            <div className="grid grid-cols-1 gap-2">
-              <Button variant="brand" className="w-full justify-between" onClick={() => setQuickEntryOpen(true)}>
-                <span>Ghi nhận lỗi vi phạm nhanh</span>
-                <PenLine className="w-4 h-4" />
-              </Button>
-              <Button variant="secondary" className="w-full justify-between" onClick={() => navigate('reports')}>
-                <span>Xuất báo cáo Excel toàn trường</span>
-                <FileSpreadsheet className="w-4 h-4 text-[#16A34A]" />
-              </Button>
-            </div>
+          {/* Compact Quick Actions */}
+          <div className="grid grid-cols-2 gap-2.5">
+            <Button variant="brand" size="sm" onClick={() => setQuickEntryOpen(true)}>
+              <PenLine className="w-3.5 h-3.5" />
+              Ghi lỗi
+            </Button>
+            <Button variant="secondary" size="sm" onClick={() => navigate('reports')}>
+              <FileSpreadsheet className="w-3.5 h-3.5 text-[#16A34A]" />
+              Xuất Excel
+            </Button>
           </div>
         </div>
       </div>

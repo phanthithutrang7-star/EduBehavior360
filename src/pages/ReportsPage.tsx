@@ -224,12 +224,7 @@ export const ReportsPage: React.FC = () => {
   return (
     <div className="space-y-5">
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-extrabold text-[#172B4D]">Báo cáo & Thống kê Điểm văn minh</h1>
-          <p className="text-sm text-slate-500 mt-0.5">
-            Phân tích theo Tháng, Tuần, Cấp học (THCS / THPT), Khối (6–12) và Lớp; hỗ trợ xuất Excel nhiều góc độ.
-          </p>
-        </div>
+        <h1 className="text-xl sm:text-2xl font-extrabold text-[#0F172A] tracking-tight">Báo cáo</h1>
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="secondary" size="sm" onClick={exportClassSummaryExcel}>
             <FileSpreadsheet className="w-4 h-4 text-[#16A34A]" />

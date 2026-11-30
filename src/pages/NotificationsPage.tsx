@@ -72,34 +72,29 @@ export const NotificationsPage: React.FC = () => {
   return (
     <div className="space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-extrabold text-[#172B4D] tracking-tight">Trung tâm thông báo</h1>
-          <p className="text-sm text-slate-500 mt-0.5">
-            Theo dõi trạng thái gửi, trạng thái đọc và phản hồi phối hợp giữa Nhà trường – Giáo viên – Phụ huynh.
-          </p>
-        </div>
+        <h1 className="text-xl sm:text-2xl font-extrabold text-[#0F172A] tracking-tight">Thông báo</h1>
         {canCompose && (
           <Button onClick={() => setComposeOpen(true)}>
             <Plus className="w-4 h-4" />
-            Gửi thông báo phụ huynh
+            Gửi thông báo
           </Button>
         )}
       </div>
 
       {/* Filters */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-1 bg-white border border-slate-200 p-1 rounded-xl w-fit">
+        <div className="inline-flex items-center gap-1 bg-slate-100 p-1 rounded-lg w-fit">
           {[
             { id: 'ALL', label: 'Tất cả' },
-            { id: 'PARENT', label: 'Thông báo phụ huynh' },
-            { id: 'INTERNAL', label: 'Thông báo nội bộ' },
+            { id: 'PARENT', label: 'Phụ huynh' },
+            { id: 'INTERNAL', label: 'Nội bộ' },
           ].map((t) => (
             <button
               key={t.id}
               type="button"
               onClick={() => setTab(t.id as typeof tab)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
-                tab === t.id ? 'bg-[#172B4D] text-white' : 'text-slate-600 hover:bg-slate-100'
+              className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                tab === t.id ? 'bg-white text-[#0F172A] shadow-xs' : 'text-slate-600 hover:text-[#0F172A]'
               }`}
             >
               {t.label}

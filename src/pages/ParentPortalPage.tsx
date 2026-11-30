@@ -62,11 +62,9 @@ export const ParentPortalPage: React.FC = () => {
   return (
     <div className="space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-extrabold text-[#172B4D]">Cổng thông tin Phụ huynh</h1>
-          <p className="text-sm text-slate-500 mt-0.5">
-            Theo dõi điểm văn minh tháng ({currentMonth}), lịch sử vi phạm và trao đổi trực tiếp cùng giáo viên.
-          </p>
+        <div className="flex items-baseline gap-2.5">
+          <h1 className="text-xl sm:text-2xl font-extrabold text-[#0F172A] tracking-tight">Phụ huynh</h1>
+          <span className="text-xs font-medium text-slate-400">Tháng {currentMonth}</span>
         </div>
 
         {visibleStudents.length > 1 && (
@@ -76,9 +74,9 @@ export const ParentPortalPage: React.FC = () => {
                 key={s.id}
                 type="button"
                 onClick={() => setSelectedChildId(s.id)}
-                className={`px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
                   s.id === child.id
-                    ? 'bg-[#172B4D] text-white'
+                    ? 'bg-[#0F172A] text-white'
                     : 'bg-white border border-slate-200 text-slate-600'
                 }`}
               >
@@ -90,7 +88,7 @@ export const ParentPortalPage: React.FC = () => {
       </div>
 
       {/* Child Civilization Score Summary */}
-      <Card className="bg-gradient-to-r from-[#EAF2FF] via-white to-white">
+      <Card>
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-5">
           <div className="flex items-center gap-4">
             <Avatar name={child.fullName} size="xl" />

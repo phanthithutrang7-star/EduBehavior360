@@ -15,7 +15,6 @@ import {
 import { useApp } from '../context/AppContext';
 import {
   EducationLevel,
-  LEVEL_RANGE_LABELS,
   MONTHLY_RANK_TIERS,
   MonthlyRankKey,
   MonthlyScoreEntry,
@@ -350,165 +349,127 @@ export const ScoresPage: React.FC = () => {
   return (
     <div className="space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-extrabold text-[#172B4D]">
-            Điểm văn minh & Kho lưu trữ theo tháng ({formatMonthKeyVi(currentMonth)})
-          </h1>
-          <p className="text-sm text-slate-500 mt-0.5">
-            Tự động chốt lưu điểm tháng cũ & đặt lại tất cả học sinh về 100đ vào 00:00 ngày 01 hàng tháng · Trừ theo 43 mã lỗi VM01–VM47 ({LEVEL_RANGE_LABELS[1]} đến {LEVEL_RANGE_LABELS[4]}).
-          </p>
+        <div className="flex items-baseline gap-2.5">
+          <h1 className="text-xl sm:text-2xl font-extrabold text-[#0F172A] tracking-tight">Điểm văn minh</h1>
+          <span className="text-xs font-medium text-slate-400">{formatMonthKeyVi(currentMonth)}</span>
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <Button variant="secondary" onClick={handleExport}>
+          <Button variant="secondary" size="sm" onClick={handleExport}>
             <Download className="w-4 h-4 text-[#16A34A]" />
-            {viewTab === 'archive' ? 'Xuất Excel kho lưu trữ' : 'Xuất Excel'}
+            Xuất Excel
           </Button>
           {activeUser?.role === 'ADMIN' && (
             <Button
               variant="primary"
+              size="sm"
               onClick={() => {
                 setResetMonthTarget(currentMonth);
                 setResetOpen(true);
               }}
             >
               <RotateCcw className="w-4 h-4" />
-              Chốt sổ & Lưu điểm tháng
+              Chốt sổ tháng
             </Button>
           )}
         </div>
       </div>
 
-      {/* Auto-Reset Schedule Banner (1st of Every Month) */}
-      <Card padding="sm" className="bg-[#F8FBFF] border-blue-200/80">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div className="flex items-start gap-3">
-            <div className="w-9 h-9 rounded-xl bg-[#EAF2FF] text-[#2563EB] flex items-center justify-center shrink-0 mt-0.5">
-              <CalendarClock className="w-5 h-5" />
-            </div>
-            <div className="space-y-0.5">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-sm font-extrabold text-[#172B4D]">
-                  Lịch reset tự động ngày 01 hàng tháng (giờ Việt Nam)
-                </span>
-                <span
-                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold ${
-                    autoResetEnabled
-                      ? 'bg-emerald-50 text-[#16A34A]'
-                      : 'bg-amber-50 text-amber-700'
-                  }`}
-                >
-                  <CheckCircle2 className="w-3 h-3" />
-                  {autoResetEnabled ? 'Đang bật tự động' : 'Đang tạm tắt'}
-                </span>
-              </div>
-              <p className="text-xs text-slate-600">
-                Đợt reset kế tiếp: <strong className="text-[#172B4D]">00:00 ngày {nextResetDateLabel}</strong> — toàn bộ học sinh về <strong>100/100đ</strong>, điểm tháng {currentMonth} tự động lưu vào <strong>Kho lưu trữ từng tháng</strong>.
-                {settings.lastResetAt && (
-                  <span className="ml-1.5 text-slate-500">
-                    (Chốt gần nhất: {new Date(settings.lastResetAt).toLocaleString('vi-VN')} ·{' '}
-                    {settings.lastResetType === 'AUTO_MONTHLY' ? 'Tự động mùng 01' : 'Thủ công'})
-                  </span>
-                )}
-              </p>
-            </div>
-          </div>
-          {activeUser?.role === 'ADMIN' && (
-            <div className="flex items-center gap-2 shrink-0">
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={async () => {
-                  await updateSystemSettings(
-                    { autoResetMonthlyEnabled: !autoResetEnabled },
-                    !autoResetEnabled
-                      ? 'Bật tự động reset 100 điểm vào ngày 01 hàng tháng'
-                      : 'Tạm tắt tự động reset ngày 01 hàng tháng',
-                  );
-                }}
-              >
-                {autoResetEnabled ? 'Tạm tắt tự động' : 'Bật reset tự động mùng 01'}
-              </Button>
-            </div>
-          )}
+      {/* Compact Auto-Reset Strip */}
+      <div className="eb-card px-4 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-slate-600">
+          <CalendarClock className="w-4 h-4 text-[#2563EB] shrink-0" />
+          <span className="font-semibold text-[#0F172A]">Reset 100đ ngày 01 hàng tháng</span>
+          <span className="text-slate-300">·</span>
+          <span className={`inline-flex items-center gap-1 font-semibold ${autoResetEnabled ? 'text-[#16A34A]' : 'text-amber-600'}`}>
+            <CheckCircle2 className="w-3.5 h-3.5" />
+            {autoResetEnabled ? 'Đang bật' : 'Tạm tắt'}
+          </span>
+          <span className="text-slate-300">·</span>
+          <span>
+            Kế tiếp: <strong className="text-[#0F172A] tabular-nums">{nextResetDateLabel}</strong>
+          </span>
         </div>
-      </Card>
+        {activeUser?.role === 'ADMIN' && (
+          <button
+            type="button"
+            onClick={async () => {
+              await updateSystemSettings(
+                { autoResetMonthlyEnabled: !autoResetEnabled },
+                !autoResetEnabled
+                  ? 'Bật tự động reset 100 điểm vào ngày 01 hàng tháng'
+                  : 'Tạm tắt tự động reset ngày 01 hàng tháng',
+              );
+            }}
+            className="text-xs font-semibold text-[#2563EB] hover:underline cursor-pointer shrink-0 self-start sm:self-center"
+          >
+            {autoResetEnabled ? 'Tạm tắt tự động' : 'Bật lại tự động'}
+          </button>
+        )}
+      </div>
 
-      {/* Main View Tabs: Current Month vs Monthly Archive */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-2">
+      {/* Clean Segmented View Tabs */}
+      <div className="inline-flex items-center gap-1 bg-slate-100 p-1 rounded-lg">
         <button
           type="button"
           onClick={() => setViewTab('current')}
-          className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold transition-all cursor-pointer ${
+          className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-md text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
             viewTab === 'current'
-              ? 'bg-[#2563EB] text-white shadow-sm'
-              : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+              ? 'bg-white text-[#0F172A] shadow-xs'
+              : 'text-slate-600 hover:text-[#0F172A]'
           }`}
         >
-          <ClipboardCheck className="w-4 h-4" />
-          Bảng điểm tháng hiện tại ({currentMonth})
+          <ClipboardCheck className="w-3.5 h-3.5" />
+          Tháng hiện tại ({currentMonth})
         </button>
         <button
           type="button"
           onClick={() => setViewTab('archive')}
-          className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold transition-all cursor-pointer ${
+          className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-md text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
             viewTab === 'archive'
-              ? 'bg-[#2563EB] text-white shadow-sm'
-              : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+              ? 'bg-white text-[#0F172A] shadow-xs'
+              : 'text-slate-600 hover:text-[#0F172A]'
           }`}
         >
-          <Archive className="w-4 h-4" />
-          Kho lưu trữ điểm từng tháng
-          <span
-            className={`px-1.5 py-0.5 rounded-md text-[11px] tabular-nums ${
-              viewTab === 'archive' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
-            }`}
-          >
-            {archivedMonthsList.length} tháng
-          </span>
+          <Archive className="w-3.5 h-3.5" />
+          Lưu trữ từng tháng ({archivedMonthsList.length})
         </button>
       </div>
 
-      {/* 4-Tier Internal Monitoring & Support Thresholds (Mục VI) — shown on Current Month tab */}
+      {/* 4-Tier Quick Filter Strip */}
       {viewTab === 'current' && (
-        <div className="space-y-2">
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-            {MONTHLY_RANK_TIERS.map((tier) => {
-              const count = baseRows.filter((r) => r.monthlyRank.key === tier.key).length;
-              const active = rankFilter === tier.key;
-              const colorCls =
-                tier.tone === 'success'
-                  ? 'text-[#16A34A]'
-                  : tier.tone === 'info'
-                    ? 'text-[#2563EB]'
-                    : tier.tone === 'warning'
-                      ? 'text-[#D97706]'
-                      : 'text-[#EF4444]';
-              return (
-                <button
-                  key={tier.key}
-                  type="button"
-                  onClick={() => setRankFilter(active ? 'ALL' : tier.key)}
-                  className={`text-left p-3.5 rounded-2xl border transition-all cursor-pointer ${
-                    active
-                      ? 'bg-[#EAF2FF] border-[#2563EB] ring-1 ring-[#2563EB]/30'
-                      : 'bg-white border-slate-200/80 hover:border-slate-300'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-1">
-                    <span className={`text-xs font-extrabold truncate ${colorCls}`}>{tier.label}</span>
-                    <span className="text-[11px] font-bold text-slate-400 tabular-nums shrink-0">
-                      {tier.rangeLabel}đ
-                    </span>
-                  </div>
-                  <p className="text-xl font-extrabold text-[#172B4D] tabular-nums mt-1">{count} HS</p>
-                  <p className="text-[11px] text-slate-500 line-clamp-1 mt-0.5">{tier.guidance}</p>
-                </button>
-              );
-            })}
-          </div>
-          <p className="text-[11px] text-slate-500 px-1">
-            Lưu ý (Mục VI): Các ngưỡng trên là <strong>mức cảnh báo và can thiệp</strong> trong hệ thống quản lý điểm văn minh, <strong>không phải xếp loại rèn luyện</strong>.
-          </p>
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          {MONTHLY_RANK_TIERS.map((tier) => {
+            const count = baseRows.filter((r) => r.monthlyRank.key === tier.key).length;
+            const active = rankFilter === tier.key;
+            const colorCls =
+              tier.tone === 'success'
+                ? 'text-[#16A34A]'
+                : tier.tone === 'info'
+                  ? 'text-[#2563EB]'
+                  : tier.tone === 'warning'
+                    ? 'text-[#D97706]'
+                    : 'text-[#DC2626]';
+            return (
+              <button
+                key={tier.key}
+                type="button"
+                onClick={() => setRankFilter(active ? 'ALL' : tier.key)}
+                className={`text-left px-4 py-3 rounded-xl border transition-all cursor-pointer ${
+                  active
+                    ? 'bg-[#EFF6FF] border-[#2563EB]'
+                    : 'bg-white border-slate-200 hover:border-slate-300'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className={`text-xs font-semibold truncate ${colorCls}`}>{tier.label}</span>
+                  <span className="text-[11px] font-medium text-slate-400 tabular-nums shrink-0">
+                    {tier.rangeLabel}đ
+                  </span>
+                </div>
+                <p className="text-xl font-extrabold text-[#0F172A] tabular-nums mt-1">{count} HS</p>
+              </button>
+            );
+          })}
         </div>
       )}
 

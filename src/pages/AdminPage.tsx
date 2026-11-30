@@ -227,42 +227,31 @@ export const AdminPage: React.FC<{ section: AdminSection }> = ({ section }) => {
     return (
       <div className="space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <h1 className="text-2xl font-extrabold text-[#172B4D]">Quản lý Giáo viên & Phân công</h1>
-            <p className="text-sm text-slate-500 mt-0.5">
-              Phân công GVCN/GVBM và tự động tạo tài khoản đăng nhập bằng Mã GV (bắt buộc đổi mật khẩu ở lần đầu).
-            </p>
-          </div>
+          <h1 className="text-xl sm:text-2xl font-extrabold text-[#0F172A] tracking-tight">Giáo viên</h1>
           <Button onClick={() => openTeacherModal()}>
             <Plus className="w-4 h-4" />
             Thêm giáo viên
           </Button>
         </div>
 
-        {/* Session Onboarding Temporary Password Bar (stored in Admin memory only, never hardcoded) */}
-        <Card padding="sm" className="bg-[#F8FBFF] border border-blue-100">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-            <div className="flex items-start gap-2.5">
-              <KeyRound className="w-4 h-4 text-[#2563EB] shrink-0 mt-0.5" />
-              <div className="text-xs text-[#172B4D]">
-                <p className="font-bold">
-                  Tự động tạo tài khoản đăng nhập bằng Mã GV (VD: <span className="font-mono">GV007</span> → <span className="font-mono">gv007</span>)
-                </p>
-                <p className="text-slate-600 mt-0.5">
-                  {hasEnvTeacherPassword
-                    ? 'Máy chủ đã cấu hình sẵn mật khẩu khởi tạo GV (TEACHER_INITIAL_PASSWORD). Bạn vẫn có thể nhập mật khẩu tạm thời riêng cho phiên này bên phải.'
-                    : 'Nhập mật khẩu tạm thời cho phiên tạo giáo viên này (tối thiểu 6 ký tự). Khi giáo viên đăng nhập lần đầu sẽ bắt buộc đổi sang mật khẩu cá nhân mới.'}
-                </p>
-              </div>
+        {/* Compact Temporary Password Toolbar */}
+        <Card padding="sm">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2 text-xs text-slate-600">
+              <KeyRound className="w-4 h-4 text-[#2563EB] shrink-0" />
+              <span>
+                Tạo TK tự động theo Mã GV ·{' '}
+                {hasEnvTeacherPassword ? 'Đã có MK mặc định máy chủ' : 'MK tạm thời cho phiên tạo mới:'}
+              </span>
             </div>
             <div className="flex items-center gap-2 shrink-0">
-              <div className="relative w-52">
+              <div className="relative w-48">
                 <input
                   type={showTchBatchPwd ? 'text' : 'password'}
                   value={tchBatchPassword}
                   onChange={(e) => setTchBatchPassword(e.target.value)}
-                  placeholder="MK tạm thời cho phiên này..."
-                  className={`${inputCls} pr-9 text-xs py-2`}
+                  placeholder="MK tạm thời..."
+                  className={`${inputCls} pr-9 text-xs py-1.5`}
                   autoComplete="new-password"
                 />
                 <button
@@ -280,11 +269,11 @@ export const AdminPage: React.FC<{ section: AdminSection }> = ({ section }) => {
                   setTchBatchPassword(generateSecureTempPassword(8));
                   setShowTchBatchPwd(true);
                 }}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-[#172B4D] cursor-pointer whitespace-nowrap"
-                title="Sinh mật khẩu tạm thời ngẫu nhiên an toàn"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-[#0F172A] cursor-pointer whitespace-nowrap"
+                title="Sinh mật khẩu tạm thời ngẫu nhiên"
               >
                 <RefreshCw className="w-3.5 h-3.5 text-[#2563EB]" />
-                Tạo ngẫu nhiên
+                Ngẫu nhiên
               </button>
             </div>
           </div>
@@ -829,12 +818,7 @@ export const AdminPage: React.FC<{ section: AdminSection }> = ({ section }) => {
     return (
       <div className="space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <h1 className="text-2xl font-extrabold text-[#172B4D]">Quản lý Tài khoản & Phân quyền</h1>
-            <p className="text-sm text-slate-500 mt-0.5">
-              Mỗi giáo viên dùng 1 tài khoản duy nhất (kiêm GVCN và/hoặc GVBM); cùng các tài khoản BGH, Quản trị và PHHS.
-            </p>
-          </div>
+          <h1 className="text-xl sm:text-2xl font-extrabold text-[#0F172A] tracking-tight">Tài khoản & Phân quyền</h1>
           <Button
             onClick={() => {
               setUsrForm({
@@ -1483,12 +1467,7 @@ export const AdminPage: React.FC<{ section: AdminSection }> = ({ section }) => {
     return (
       <div className="space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <h1 className="text-2xl font-extrabold text-[#172B4D]">Quản lý Năm học & Học kỳ</h1>
-            <p className="text-sm text-slate-500 mt-0.5">
-              Chuyển đổi năm học linh hoạt, luôn bảo toàn toàn bộ lịch sử vi phạm và điểm văn minh các năm trước.
-            </p>
-          </div>
+          <h1 className="text-xl sm:text-2xl font-extrabold text-[#0F172A] tracking-tight">Năm học & Học kỳ</h1>
           <Button
             onClick={() => {
               setSyForm({
@@ -1642,12 +1621,7 @@ export const AdminPage: React.FC<{ section: AdminSection }> = ({ section }) => {
 
     return (
       <div className="space-y-5">
-        <div>
-          <h1 className="text-2xl font-extrabold text-[#172B4D]">Cấu hình Hệ thống & Mẫu thông báo</h1>
-          <p className="text-sm text-slate-500 mt-0.5">
-            Thiết lập ngưỡng cảnh báo điểm văn minh, chỉnh sửa mẫu thông báo tự động gửi phụ huynh và sao lưu dữ liệu.
-          </p>
-        </div>
+        <h1 className="text-xl sm:text-2xl font-extrabold text-[#0F172A] tracking-tight">Cấu hình hệ thống</h1>
 
         <form
           onSubmit={async (e) => {
@@ -1861,12 +1835,7 @@ export const AdminPage: React.FC<{ section: AdminSection }> = ({ section }) => {
   // =========================================================================
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="text-2xl font-extrabold text-[#172B4D]">Nhật ký hệ thống (Audit Log)</h1>
-        <p className="text-sm text-slate-500 mt-0.5">
-          Lưu lịch sử bất biến mọi thao tác ghi nhận lỗi, hủy lỗi sai, cấp lại mật khẩu, thay đổi phân quyền và cấu hình.
-        </p>
-      </div>
+      <h1 className="text-xl sm:text-2xl font-extrabold text-[#0F172A] tracking-tight">Nhật ký hệ thống</h1>
 
       <Card padding="sm">
         <div className="relative max-w-md">

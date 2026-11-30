@@ -167,12 +167,9 @@ export const StudentsPage: React.FC = () => {
   return (
     <div className="space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-extrabold text-[#172B4D]">Quản lý Học sinh ({filtered.length})</h1>
-          <p className="text-sm text-slate-500 mt-0.5">
-            Theo dõi danh sách học sinh cấp THCS & THPT, điểm văn minh tháng và lịch sử vi phạm từng em.
-          </p>
-        </div>
+        <h1 className="text-xl sm:text-2xl font-extrabold text-[#0F172A] tracking-tight">
+          Học sinh ({filtered.length})
+        </h1>
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="secondary" size="sm" onClick={handleExport}>
             <Download className="w-4 h-4 text-[#16A34A]" />
