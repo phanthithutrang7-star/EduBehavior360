@@ -108,6 +108,8 @@ interface AppContextValue {
   authToken: string | null;
   adminClaimed: boolean;
   hasEnvTeacherPassword: boolean;
+  isPersistentStorage: boolean;
+  refreshBootstrapStatus: () => Promise<void>;
   firebaseUser: FirebaseUser | null;
   activeUser: ActiveUser | null;
   needsWorkspaceChoice: boolean;
@@ -551,30 +553,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  useEffect(() => {
-    testConnection().then((ok) => setFirestoreConnected(ok));
-    fetch('/api/auth/bootstrap-status')
-      .then((res) =>
-        parseJsonSafe<{
-          adminClaimed?: boolean;
-          hasEnvTeacherPassword?: boolean;
-          isPersistentStorage?: boolean;
-        }>(res),
-      )
-      .then((data) => {
-        setAdminClaimed(Boolean(data?.adminClaimed));
-        setHasEnvTeacherPassword(Boolean(data?.hasEnvTeacherPassword));
-        if (typeof data?.isPersistentStorage === 'boolean') {
+  const refreshBootstrapStatus = async () => {
+    try {
+      const res = await fetch('/api/auth/bootstrap-status', { cache: 'no-store' });
+      const data = await parseJsonSafe<{
+        adminClaimed?: boolean;
+        hasEnvTeacherPassword?: boolean;
+        isPersistentStorage?: boolean;
+      }>(res);
+      if (data) {
+        setAdminClaimed(Boolean(data.adminClaimed));
+        setHasEnvTeacherPassword(Boolean(data.hasEnvTeacherPassword));
+        if (typeof data.isPersistentStorage === 'boolean') {
           setIsPersistentStorage(data.isPersistentStorage);
         }
-      })
-      .catch(() => {
-        setAdminClaimed(false);
-        setHasEnvTeacherPassword(false);
-      })
-      .finally(() => {
-        setAuthReady(true);
-      });
+      }
+    } catch {
+      // Keep last known status on transient network hiccup
+    }
+  };
+
+  useEffect(() => {
+    testConnection().then((ok) => setFirestoreConnected(ok));
+    refreshBootstrapStatus().finally(() => {
+      setAuthReady(true);
+    });
   }, []);
 
   // Load server-managed accounts list whenever an Admin signs in
@@ -1098,6 +1101,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         };
       }
       if (!res.ok || !data.token || !data.user) {
+        if (res.status === 409) {
+          setAdminClaimed(true);
+        }
         return { ok: false, error: data.error || 'Không thể khởi tạo tài khoản Quản trị.' };
       }
       setAdminClaimed(true);
@@ -1118,14 +1124,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const res = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        cache: 'no-store',
         body: JSON.stringify({ role, username, password }),
       });
-      const data = await parseJsonSafe<{ token?: string; user?: UserAccount; error?: string }>(res);
+      const data = await parseJsonSafe<{
+        token?: string;
+        user?: UserAccount;
+        error?: string;
+        adminClaimed?: boolean;
+        isPersistentStorage?: boolean;
+      }>(res);
       if (!data) {
         return {
           ok: false,
           error: `Máy chủ xác thực không phản hồi JSON (HTTP ${res.status}). Vui lòng kiểm tra lại cấu hình triển khai API.`,
         };
+      }
+      if (typeof data.adminClaimed === 'boolean') {
+        setAdminClaimed(data.adminClaimed);
+      }
+      if (typeof data.isPersistentStorage === 'boolean') {
+        setIsPersistentStorage(data.isPersistentStorage);
       }
       if (!res.ok || !data.token || !data.user) {
         return { ok: false, error: data.error || 'Đăng nhập thất bại.' };
@@ -1157,6 +1176,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setSelectedClassId(null);
     setSelectedViolationId(null);
     setCurrentPage('dashboard');
+    void refreshBootstrapStatus();
   };
 
   const navigate = (page: PageRoute, opts?: { studentId?: string; classId?: string }) => {
@@ -2676,6 +2696,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         authToken,
         adminClaimed,
         hasEnvTeacherPassword,
+        isPersistentStorage,
+        refreshBootstrapStatus,
         firebaseUser,
         activeUser,
         needsWorkspaceChoice,

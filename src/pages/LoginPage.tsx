@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
   ArrowRight,
   BarChart3,
@@ -84,7 +85,13 @@ const EduBehaviorOrangeMark: React.FC = () => (
 );
 
 export const LoginPage: React.FC = () => {
-  const { adminClaimed, bootstrapAdmin, loginWithCredentials } = useApp();
+  const {
+    adminClaimed,
+    isPersistentStorage,
+    refreshBootstrapStatus,
+    bootstrapAdmin,
+    loginWithCredentials,
+  } = useApp();
 
   const [selectedRole, setSelectedRole] = useState<LoginRoleGroup | null>(null);
   const [username, setUsername] = useState('');
@@ -108,6 +115,7 @@ export const LoginPage: React.FC = () => {
     setPassword('');
     setConfirmPassword('');
     setShowPassword(false);
+    void refreshBootstrapStatus();
   };
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
@@ -452,6 +460,23 @@ export const LoginPage: React.FC = () => {
                   </button>
                 ))}
               </div>
+
+              {!isPersistentStorage && (
+                <div className="rounded-2xl border border-amber-200 bg-amber-50/95 px-4 py-3 text-xs text-amber-900 leading-relaxed flex items-start gap-2.5">
+                  <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="font-bold text-amber-950">
+                      Chưa kết nối cơ sở dữ liệu lưu trữ trên Vercel
+                    </p>
+                    <p className="mt-0.5 text-amber-800">
+                      Tài khoản và dữ liệu có thể bị xóa khi máy chủ khởi động lại giữa các lần đăng
+                      nhập. Vui lòng vào <strong>Vercel → Storage</strong> kết nối{' '}
+                      <strong>Redis</strong> hoặc <strong>Neon Postgres</strong> rồi bấm{' '}
+                      <strong>Redeploy</strong>.
+                    </p>
+                  </div>
+                </div>
+              )}
             </div>
           ) : (
             <div className="bg-white rounded-[20px] p-6 sm:p-7 shadow-[0_14px_40px_rgba(15,39,77,0.08)] border border-slate-100 space-y-5 animate-eb-fade">

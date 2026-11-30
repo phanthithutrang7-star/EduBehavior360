@@ -8,6 +8,14 @@ import type { NextFunction, Request, Response } from 'express';
 
 export const apiApp = express();
 
+// Never cache API responses on Vercel Edge / CDN / browser (prevents stale auth & bootstrap state)
+apiApp.use((_req, res, next) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
+  next();
+});
+
 // Guard against serverless runtimes (e.g. Vercel) that pre-parse req.body before Express runs
 apiApp.use((req, _res, next) => {
   if (req.body !== undefined && req.body !== null) {
@@ -27,49 +35,120 @@ apiApp.use((req, _res, next) => {
 apiApp.use(express.json({ limit: '5mb' }));
 
 // ============================================================================
-// PERSISTENT CLOUD STORAGE ADAPTER (UPSTASH REDIS / VERCEL KV / POSTGRES / DISK)
+// PERSISTENT CLOUD STORAGE ADAPTER (UPSTASH/KV REST, TCP REDIS, POSTGRES, DISK)
 // ============================================================================
-type StorageMode = 'redis' | 'postgres' | 'local-disk' | 'ephemeral-tmp';
+type StorageMode = 'redis' | 'redis-tcp' | 'postgres' | 'local-disk' | 'ephemeral-tmp';
+
+function detectCloudStorageConfig(): {
+  redisRestUrl: string;
+  redisRestToken: string;
+  redisTcpUrl: string;
+  postgresUrl: string;
+} {
+  const env = process.env;
+
+  // 1. Upstash Redis / Vercel KV REST (exact names + custom Marketplace prefixes)
+  let redisRestUrl = (env.UPSTASH_REDIS_REST_URL || env.KV_REST_API_URL || '').trim();
+  let redisRestToken = (env.UPSTASH_REDIS_REST_TOKEN || env.KV_REST_API_TOKEN || '').trim();
+
+  if (!redisRestUrl || !redisRestToken) {
+    for (const [key, rawVal] of Object.entries(env)) {
+      const val = (rawVal || '').trim();
+      if (!val || !/^https?:\/\//i.test(val)) continue;
+      if (key.endsWith('_KV_REST_API_URL')) {
+        const prefix = key.slice(0, -'_KV_REST_API_URL'.length);
+        const token = (env[`${prefix}_KV_REST_API_TOKEN`] || '').trim();
+        if (token) {
+          redisRestUrl = val;
+          redisRestToken = token;
+          break;
+        }
+      } else if (key.endsWith('_REDIS_REST_URL')) {
+        const prefix = key.slice(0, -'_REDIS_REST_URL'.length);
+        const token = (env[`${prefix}_REDIS_REST_TOKEN`] || '').trim();
+        if (token) {
+          redisRestUrl = val;
+          redisRestToken = token;
+          break;
+        }
+      }
+    }
+  }
+  redisRestUrl = redisRestUrl.replace(/\/+$/, '');
+
+  // 2. TCP Redis (Vercel Marketplace Redis Labs / Redis Cloud / Upstash TCP URL, exact + custom prefixes)
+  let redisTcpUrl = (env.REDIS_URL || env.KV_URL || env.UPSTASH_REDIS_URL || '').trim();
+  if (!/^rediss?:\/\//i.test(redisTcpUrl)) {
+    redisTcpUrl = '';
+    for (const [key, rawVal] of Object.entries(env)) {
+      const val = (rawVal || '').trim();
+      if (
+        val &&
+        /^rediss?:\/\//i.test(val) &&
+        (key.endsWith('_REDIS_URL') || key.endsWith('_KV_URL'))
+      ) {
+        redisTcpUrl = val;
+        break;
+      }
+    }
+  }
+
+  // 3. PostgreSQL (Neon / Supabase / Vercel Postgres, exact + custom prefixes)
+  let postgresUrl = (
+    env.POSTGRES_URL ||
+    env.DATABASE_URL ||
+    env.POSTGRES_PRISMA_URL ||
+    env.POSTGRES_URL_NON_POOLING ||
+    ''
+  ).trim();
+  if (!/^postgres(ql)?:\/\//i.test(postgresUrl)) {
+    postgresUrl = '';
+    for (const [key, rawVal] of Object.entries(env)) {
+      const val = (rawVal || '').trim();
+      if (
+        val &&
+        /^postgres(ql)?:\/\//i.test(val) &&
+        (key.endsWith('_POSTGRES_URL') ||
+          key.endsWith('_DATABASE_URL') ||
+          key.endsWith('_POSTGRES_PRISMA_URL') ||
+          key.endsWith('_POSTGRES_URL_NON_POOLING'))
+      ) {
+        postgresUrl = val;
+        break;
+      }
+    }
+  }
+
+  return { redisRestUrl, redisRestToken, redisTcpUrl, postgresUrl };
+}
 
 const IS_VERCEL = Boolean(process.env.VERCEL);
-const REDIS_REST_URL = (
-  process.env.UPSTASH_REDIS_REST_URL ||
-  process.env.KV_REST_API_URL ||
-  ''
-)
-  .trim()
-  .replace(/\/+$/, '');
-const REDIS_REST_TOKEN = (
-  process.env.UPSTASH_REDIS_REST_TOKEN ||
-  process.env.KV_REST_API_TOKEN ||
-  ''
-).trim();
-const POSTGRES_CONN_URL = (
-  process.env.POSTGRES_URL ||
-  process.env.DATABASE_URL ||
-  process.env.POSTGRES_PRISMA_URL ||
-  process.env.POSTGRES_URL_NON_POOLING ||
-  ''
-).trim();
+const CLOUD_STORAGE_CFG = detectCloudStorageConfig();
+const REDIS_REST_URL = CLOUD_STORAGE_CFG.redisRestUrl;
+const REDIS_REST_TOKEN = CLOUD_STORAGE_CFG.redisRestToken;
+const REDIS_TCP_URL = CLOUD_STORAGE_CFG.redisTcpUrl;
+const POSTGRES_CONN_URL = CLOUD_STORAGE_CFG.postgresUrl;
 
 const STORAGE_MODE: StorageMode =
   REDIS_REST_URL && REDIS_REST_TOKEN
     ? 'redis'
-    : POSTGRES_CONN_URL
-      ? 'postgres'
-      : IS_VERCEL
-        ? 'ephemeral-tmp'
-        : 'local-disk';
+    : REDIS_TCP_URL
+      ? 'redis-tcp'
+      : POSTGRES_CONN_URL
+        ? 'postgres'
+        : IS_VERCEL
+          ? 'ephemeral-tmp'
+          : 'local-disk';
 
 const IS_PERSISTENT_STORAGE = STORAGE_MODE !== 'ephemeral-tmp';
-const IS_CLOUD_STORAGE = STORAGE_MODE === 'redis' || STORAGE_MODE === 'postgres';
+const IS_CLOUD_STORAGE =
+  STORAGE_MODE === 'redis' || STORAGE_MODE === 'redis-tcp' || STORAGE_MODE === 'postgres';
 
 const DATA_DIR = IS_VERCEL
   ? path.join(os.tmpdir(), 'edubehavior360')
   : path.resolve(process.cwd(), '.data');
 const ACCOUNTS_FILE = path.join(DATA_DIR, 'accounts.json');
 const DATASTORE_FILE = path.join(DATA_DIR, 'datastore.json');
-const SESSION_SECRET_FILE = path.join(DATA_DIR, 'session-secret.json');
 
 const KEY_SESSION_SECRET = 'edubehavior360:session_secret';
 const KEY_ACCOUNTS = 'edubehavior360:accounts';
@@ -164,15 +243,53 @@ async function getPgPool(): Promise<PgPoolLike> {
   return pgPoolInstance;
 }
 
-async function kvGet<T>(key: string): Promise<T | null> {
-  if (STORAGE_MODE === 'redis') {
-    const raw = await redisCommand<string | null>(['GET', key]);
-    if (raw === null || raw === undefined) return null;
+// TCP Redis transport (Vercel Marketplace Redis / Redis Labs) via lazy-loaded ioredis
+interface TcpRedisLike {
+  get: (key: string) => Promise<string | null>;
+  mget: (...keys: string[]) => Promise<(string | null)[]>;
+  set: (...args: unknown[]) => Promise<string | null>;
+  mset: (...args: string[]) => Promise<string>;
+}
+
+let tcpRedisClient: TcpRedisLike | null = null;
+
+async function getTcpRedisClient(): Promise<TcpRedisLike> {
+  if (!tcpRedisClient) {
+    const mod = await import('ioredis');
+    const RedisCtor = (mod.default ?? mod) as unknown as new (
+      url: string,
+      opts: Record<string, unknown>,
+    ) => TcpRedisLike;
+    tcpRedisClient = new RedisCtor(REDIS_TCP_URL, {
+      maxRetriesPerRequest: 2,
+      connectTimeout: 8000,
+      enableReadyCheck: true,
+    });
+  }
+  return tcpRedisClient;
+}
+
+function parseStoredJson<T>(raw: unknown): T | null {
+  if (raw === null || raw === undefined) return null;
+  if (typeof raw === 'string') {
     try {
       return JSON.parse(raw) as T;
     } catch {
       return null;
     }
+  }
+  return raw as T;
+}
+
+async function kvGet<T>(key: string): Promise<T | null> {
+  if (STORAGE_MODE === 'redis') {
+    const raw = await redisCommand<unknown>(['GET', key]);
+    return parseStoredJson<T>(raw);
+  }
+  if (STORAGE_MODE === 'redis-tcp') {
+    const client = await getTcpRedisClient();
+    const raw = await client.get(key);
+    return parseStoredJson<T>(raw);
   }
   if (STORAGE_MODE === 'postgres') {
     const pool = await getPgPool();
@@ -180,7 +297,7 @@ async function kvGet<T>(key: string): Promise<T | null> {
       'SELECT payload FROM edubehavior_kv WHERE store_key = $1',
       [key],
     );
-    return rows.length > 0 ? (rows[0].payload as T) : null;
+    return rows.length > 0 ? parseStoredJson<T>(rows[0].payload) : null;
   }
   return null;
 }
@@ -188,18 +305,24 @@ async function kvGet<T>(key: string): Promise<T | null> {
 async function kvGetMany(keys: string[]): Promise<Record<string, unknown>> {
   if (keys.length === 0) return {};
   if (STORAGE_MODE === 'redis') {
-    const rawList = await redisCommand<(string | null)[]>(['MGET', ...keys]);
+    const rawList = await redisCommand<unknown[]>(['MGET', ...keys]);
     const out: Record<string, unknown> = {};
     if (Array.isArray(rawList)) {
       keys.forEach((k, idx) => {
-        const raw = rawList[idx];
-        if (typeof raw === 'string') {
-          try {
-            out[k] = JSON.parse(raw);
-          } catch {
-            // Ignore malformed entry
-          }
-        }
+        const parsed = parseStoredJson<unknown>(rawList[idx]);
+        if (parsed !== null) out[k] = parsed;
+      });
+    }
+    return out;
+  }
+  if (STORAGE_MODE === 'redis-tcp') {
+    const client = await getTcpRedisClient();
+    const rawList = await client.mget(...keys);
+    const out: Record<string, unknown> = {};
+    if (Array.isArray(rawList)) {
+      keys.forEach((k, idx) => {
+        const parsed = parseStoredJson<unknown>(rawList[idx]);
+        if (parsed !== null) out[k] = parsed;
       });
     }
     return out;
@@ -213,7 +336,8 @@ async function kvGetMany(keys: string[]): Promise<Record<string, unknown>> {
     const out: Record<string, unknown> = {};
     for (const row of rows) {
       if (typeof row.store_key === 'string') {
-        out[row.store_key] = row.payload;
+        const parsed = parseStoredJson<unknown>(row.payload);
+        if (parsed !== null) out[row.store_key] = parsed;
       }
     }
     return out;
@@ -224,6 +348,11 @@ async function kvGetMany(keys: string[]): Promise<Record<string, unknown>> {
 async function kvSet(key: string, value: unknown): Promise<void> {
   if (STORAGE_MODE === 'redis') {
     await redisCommand(['SET', key, JSON.stringify(value)]);
+    return;
+  }
+  if (STORAGE_MODE === 'redis-tcp') {
+    const client = await getTcpRedisClient();
+    await client.set(key, JSON.stringify(value));
     return;
   }
   if (STORAGE_MODE === 'postgres') {
@@ -249,6 +378,15 @@ async function kvSetMany(entries: Record<string, unknown>): Promise<void> {
     await redisCommand(args);
     return;
   }
+  if (STORAGE_MODE === 'redis-tcp') {
+    const client = await getTcpRedisClient();
+    const args: string[] = [];
+    for (const k of keys) {
+      args.push(k, JSON.stringify(entries[k]));
+    }
+    await client.mset(...args);
+    return;
+  }
   if (STORAGE_MODE === 'postgres') {
     const pool = await getPgPool();
     const payloads = keys.map((k) => JSON.stringify(entries[k]));
@@ -266,6 +404,11 @@ async function kvSetMany(entries: Record<string, unknown>): Promise<void> {
 async function kvSetIfAbsent(key: string, value: unknown): Promise<boolean> {
   if (STORAGE_MODE === 'redis') {
     const res = await redisCommand<string | null>(['SET', key, JSON.stringify(value), 'NX']);
+    return res === 'OK';
+  }
+  if (STORAGE_MODE === 'redis-tcp') {
+    const client = await getTcpRedisClient();
+    const res = await client.set(key, JSON.stringify(value), 'NX');
     return res === 'OK';
   }
   if (STORAGE_MODE === 'postgres') {
@@ -414,31 +557,8 @@ async function getSessionSecret(): Promise<string> {
       } catch (err) {
         console.warn('[Session Secret] Cloud secret load fallback:', err);
       }
-    } else {
-      try {
-        if (fs.existsSync(SESSION_SECRET_FILE)) {
-          const parsed = JSON.parse(fs.readFileSync(SESSION_SECRET_FILE, 'utf8')) as {
-            secret?: string;
-          };
-          if (typeof parsed?.secret === 'string' && parsed.secret.length >= 32) {
-            cachedSessionSecret = parsed.secret;
-            return parsed.secret;
-          }
-        }
-        const generated = crypto.randomBytes(32).toString('hex');
-        if (!fs.existsSync(DATA_DIR)) {
-          fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
-        }
-        fs.writeFileSync(SESSION_SECRET_FILE, JSON.stringify({ secret: generated }), {
-          encoding: 'utf8',
-          mode: 0o600,
-        });
-        cachedSessionSecret = generated;
-        return generated;
-      } catch (err) {
-        console.warn('[Session Secret] Disk secret fallback:', err);
-      }
     }
+    // Pure in-memory CSPRNG fallback when SESSION_SECRET env var is unset (never written to local disk)
     const fallback = crypto.randomBytes(32).toString('hex');
     cachedSessionSecret = fallback;
     return fallback;
@@ -604,9 +724,15 @@ async function isAdminClaimed(): Promise<boolean> {
 
 function findAccountByLoginInMemory(identifier: string): ServerAccount | undefined {
   const clean = identifier.trim().toLowerCase();
-  if (!clean) return undefined;
+  const normalized = normalizeUsername(identifier);
+  if (!clean && !normalized) return undefined;
   for (const acc of accounts.values()) {
-    if (acc.username.toLowerCase() === clean || (acc.email && acc.email.toLowerCase() === clean)) {
+    const accUser = acc.username.toLowerCase();
+    const accEmail = acc.email ? acc.email.toLowerCase() : '';
+    if (
+      (clean && (accUser === clean || accEmail === clean)) ||
+      (normalized && accUser === normalized)
+    ) {
       return acc;
     }
   }
@@ -744,6 +870,9 @@ apiApp.get(
       adminClaimed: claimed,
       hasEnvAdminPassword: Boolean(getEnvAdminPassword()),
       hasEnvTeacherPassword: getEnvTeacherPassword().length >= 6,
+      hasSessionSecret: Boolean(
+        process.env.SESSION_SECRET && process.env.SESSION_SECRET.trim().length >= 16,
+      ),
       storageMode: STORAGE_MODE,
       isPersistentStorage: IS_PERSISTENT_STORAGE,
     });
@@ -868,9 +997,22 @@ apiApp.post(
 
     const acc = findAccountByLoginInMemory(rawUsername);
     if (!acc) {
-      return res
-        .status(401)
-        .json({ error: 'Tài khoản không tồn tại hoặc chưa được Quản trị hệ thống tạo.' });
+      const claimedNow = hasAnyAdminAccountInMemory() || Boolean(envAdminPass);
+      if (!IS_PERSISTENT_STORAGE) {
+        return res.status(401).json({
+          error:
+            'Tài khoản không còn tồn tại vì Vercel chưa kết nối cơ sở dữ liệu lưu trữ bền vững (Storage). Khi máy chủ Vercel khởi động lại giữa các lần đăng nhập, tài khoản tạo ở lần 1 sẽ bị xóa. Vui lòng vào Vercel → Storage kết nối Redis hoặc Neon Postgres rồi bấm Redeploy.',
+          adminClaimed: claimedNow,
+          isPersistentStorage: false,
+          storageMode: STORAGE_MODE,
+        });
+      }
+      return res.status(401).json({
+        error: 'Tài khoản không tồn tại hoặc chưa được Quản trị hệ thống tạo.',
+        adminClaimed: claimedNow,
+        isPersistentStorage: IS_PERSISTENT_STORAGE,
+        storageMode: STORAGE_MODE,
+      });
     }
 
     const roleMatches =
@@ -2536,6 +2678,10 @@ apiApp.get('/api/health', (_req, res) => {
     ok: true,
     storageMode: STORAGE_MODE,
     isPersistentStorage: IS_PERSISTENT_STORAGE,
+    hasSessionSecret: Boolean(
+      process.env.SESSION_SECRET && process.env.SESSION_SECRET.trim().length >= 16,
+    ),
+    hasEnvAdminPassword: Boolean(getEnvAdminPassword()),
   });
 });
 
